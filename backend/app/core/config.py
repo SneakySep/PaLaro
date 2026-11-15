@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     model_version: str = "0.1.0"
     model_artifact_path: str = "ml/model_artifacts/xgb_model.ubj"
     feature_columns_path: str = "ml/model_artifacts/feature_columns.json"
+    player_model_dir: str = "ml/model_artifacts/player"
 
     # nba_api
     nba_user_agent: str = (

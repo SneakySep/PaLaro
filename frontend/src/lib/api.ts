@@ -2,6 +2,10 @@ import type {
   Game,
   HealthResponse,
   ModelMetrics,
+  ParlayRequest,
+  ParlayResponse,
+  PropDates,
+  PropsSlate,
   Season,
   Team,
   TeamDetail,
@@ -111,5 +115,36 @@ export async function getUpcomingPredictions(
 ): Promise<UpcomingPrediction[]> {
   return parse<UpcomingPrediction[]>(
     await fetch(`${API_URL}/api/v1/predict/upcoming?days=${days}`)
+  );
+}
+
+/* ---------- Player props ---------- */
+
+export async function getPropDates(): Promise<PropDates> {
+  return parse<PropDates>(await fetch(`${API_URL}/api/v1/props/dates`));
+}
+
+export async function getProps(
+  date?: string,
+  gameId?: string
+): Promise<PropsSlate> {
+  const params = new URLSearchParams();
+  if (date) params.set("date", date);
+  if (gameId) params.set("game_id", gameId);
+  const qs = params.toString();
+  return parse<PropsSlate>(
+    await fetch(`${API_URL}/api/v1/props${qs ? `?${qs}` : ""}`)
+  );
+}
+
+export async function priceParlay(
+  request: ParlayRequest
+): Promise<ParlayResponse> {
+  return parse<ParlayResponse>(
+    await fetch(`${API_URL}/api/v1/parlay`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
+    })
   );
 }

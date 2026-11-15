@@ -36,6 +36,16 @@ _PLAYER_STAT_FIELDS = (
     "ft_att",
 )
 
+#: Status progression for a game. Scoreboard payloads occasionally regress a
+#: completed game to ``scheduled`` (a stale/partial slate response), which used
+#: to overwrite the final score with NULLs. Writes only ever move a game
+#: forward through these states.
+_STATUS_RANK = {"scheduled": 0, "live": 1, "final": 2}
+
+
+def _status_rank(status: str) -> int:
+    return _STATUS_RANK.get(status, -1)
+
 
 class Summary(NamedTuple):
     """Simple created/updated counts returned by each upsert method."""
@@ -98,14 +108,30 @@ class PostgresWriter:
                 created += 1
             else:
                 changed = False
+                incoming_rank = _status_rank(data["status"])
+                current_rank = _status_rank(obj.status)
+
+                # Never regress status: a stale "scheduled" scoreboard payload
+                # must not turn a completed game back into an unplayed one.
+                if incoming_rank > current_rank:
+                    obj.status = data["status"]
+                    changed = True
+
+                # Scores are only accepted from a payload that is at least as
+                # current as the stored game, and a known score is never
+                # replaced by NULL.
+                if incoming_rank >= current_rank:
+                    for key in ("home_points", "away_points"):
+                        value = data[key]
+                        if value is not None and getattr(obj, key) != value:
+                            setattr(obj, key, value)
+                            changed = True
+
                 fields = {
                     "season": data["season"],
                     "game_date": date.fromisoformat(data["game_date"]),
-                    "status": data["status"],
                     "home_team_id": home_id,
                     "away_team_id": away_id,
-                    "home_points": data["home_points"],
-                    "away_points": data["away_points"],
                 }
                 for key, value in fields.items():
                     if getattr(obj, key) != value:

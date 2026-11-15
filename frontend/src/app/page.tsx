@@ -1,8 +1,15 @@
 "use client";
 
-import { Suspense, useCallback, useMemo, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
@@ -20,10 +27,11 @@ import { GameCard } from "@/components/GameCard";
 import { GameDetailDrawer } from "@/components/GameDetailDrawer";
 import { GameFilters, type GameFilterState } from "@/components/GameFilters";
 import { CommandPalette } from "@/components/CommandPalette";
+import { PropsWorkspace } from "@/components/PropsWorkspace";
 import { TeamBadge } from "@/components/ui/TeamBadge";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
-type Tab = "predictions" | "browse";
+type Tab = "predictions" | "browse" | "props";
 
 const PAGE_SIZE = 50;
 
@@ -286,13 +294,25 @@ export default function Home() {
 }
 
 function HomeContent() {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [selectedGame, setSelectedGame] = useState<Game | null>(null);
+  const searchKey = searchParams.toString();
+
+  // URL params are client state (tab, filters, prop slate, parlay slip). Keep
+  // the latest serialized params in a ref so two updates in the same tick
+  // compose instead of each overwriting the other from a stale render.
+  const paramsRef = useRef(searchKey);
+  useEffect(() => {
+    paramsRef.current = searchKey;
+  }, [searchKey]);
 
   const tab: Tab =
-    searchParams.get("tab") === "browse" ? "browse" : "predictions";
+    searchParams.get("tab") === "browse"
+      ? "browse"
+      : searchParams.get("tab") === "props"
+        ? "props"
+        : "predictions";
 
   const filters = useMemo<GameFilterState>(
     () => ({
@@ -309,19 +329,27 @@ function HomeContent() {
 
   const updateParams = useCallback(
     (patch: Record<string, string | number | null>) => {
-      const params = new URLSearchParams(searchParams.toString());
+      const params = new URLSearchParams(paramsRef.current);
       for (const [key, value] of Object.entries(patch)) {
         if (value === null || value === "") params.delete(key);
         else params.set(key, String(value));
       }
       const qs = params.toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      paramsRef.current = qs;
+      // Native history keeps this client-only state instant (no RSC request
+      // per keystroke) while still syncing useSearchParams. Shareable URLs
+      // replace rather than push so the back button leaves the page.
+      window.history.replaceState(
+        null,
+        "",
+        qs ? `${pathname}?${qs}` : pathname
+      );
     },
-    [pathname, router, searchParams]
+    [pathname]
   );
 
   const setTab = (next: Tab) => {
-    updateParams({ tab: next === "browse" ? "browse" : null });
+    updateParams({ tab: next === "predictions" ? null : next });
     const reduceMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
     ).matches;
@@ -427,19 +455,25 @@ function HomeContent() {
     filters.dateTo !== "";
 
   const pageTitle =
-    tab === "predictions" ? "Tonight's slate" : "Game archive";
+    tab === "predictions"
+      ? "Tonight's slate"
+      : tab === "props"
+        ? "Player props"
+        : "Game archive";
   const pageSubtitle =
     tab === "predictions"
       ? upcomingCount != null
         ? `${upcomingCount} games across the next 7 days.`
         : "Scoring the next seven days."
-      : hasFilters && totalGames != null
-        ? `${totalGames.toLocaleString()} games match the current filters.`
-        : totalGames != null
-          ? `${totalGames.toLocaleString()} games across ${
-              seasonsQuery.data?.length ?? 0
-            } seasons.`
-          : "Every game in the archive.";
+      : tab === "props"
+        ? "Every player's projected line, priced market by market. Build a parlay and simulate the joint outcome."
+        : hasFilters && totalGames != null
+          ? `${totalGames.toLocaleString()} games match the current filters.`
+          : totalGames != null
+            ? `${totalGames.toLocaleString()} games across ${
+                seasonsQuery.data?.length ?? 0
+              } seasons.`
+            : "Every game in the archive.";
 
   return (
     <div className="relative flex flex-1 flex-col bg-canvas">
@@ -492,7 +526,9 @@ function HomeContent() {
                 <p className="text-[11px] font-medium text-muted">
                   {tab === "predictions"
                     ? "Next 7 days"
-                    : "All seasons, newest first"}
+                    : tab === "props"
+                      ? "Slate projections"
+                      : "All seasons, newest first"}
                 </p>
                 <h1 className="mt-1.5 font-display text-[40px] font-semibold leading-[0.98] tracking-[-0.015em] text-ink sm:text-[46px] xl:text-[52px]">
                   {pageTitle}
@@ -541,6 +577,11 @@ function HomeContent() {
                     id: "browse",
                     label: "Browse games",
                     count: totalGames ?? null,
+                  },
+                  {
+                    id: "props",
+                    label: "Player props",
+                    count: null,
                   },
                 ] as const
               ).map((t) => {
@@ -815,6 +856,24 @@ function HomeContent() {
                   )}
                   </div>
                 </div>
+              </section>
+            )}
+
+            {tab === "props" && (
+              <section
+                id="props-panel"
+                role="tabpanel"
+                aria-labelledby="props-tab"
+                className="mt-7"
+              >
+                <PropsWorkspace
+                  dateParam={searchParams.get("date") ?? ""}
+                  gameParam={searchParams.get("game") ?? ""}
+                  legsParam={searchParams.get("parlay") ?? ""}
+                  includeAvailability={searchParams.get("avail") === "1"}
+                  oddsParam={searchParams.get("odds") ?? ""}
+                  updateParams={updateParams}
+                />
               </section>
             )}
 

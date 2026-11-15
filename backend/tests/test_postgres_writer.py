@@ -123,3 +123,41 @@ def test_rerun_is_idempotent(db_session):
     assert third.created == 0
     assert db_session.query(Game).count() == 1
     assert db_session.query(PlayerGameStat).count() == 1
+
+
+def test_stale_scoreboard_does_not_regress_final_game(db_session):
+    """A late scheduled/partial payload must not erase a completed result.
+
+    Regression: a scoreboard re-sync marked 10 finished games ``scheduled`` and
+    replaced their home score with NULL, which silently excluded them from
+    training and the archive.
+    """
+    writer = PostgresWriter(db_session)
+    writer.upsert_teams([TEAM_A, TEAM_B])
+    writer.upsert_games([GAME])
+    db_session.commit()
+
+    stale = dict(GAME, status="scheduled", home_points=None, away_points=None)
+    writer.upsert_games([stale])
+    db_session.commit()
+
+    game = db_session.query(Game).filter_by(nba_game_id=GAME["nba_game_id"]).one()
+    assert game.status == "final"
+    assert game.home_points == 118
+    assert game.away_points == 110
+
+
+def test_scheduled_game_promotes_to_final_with_scores(db_session):
+    writer = PostgresWriter(db_session)
+    writer.upsert_teams([TEAM_A, TEAM_B])
+    scheduled = dict(GAME, status="scheduled", home_points=None, away_points=None)
+    writer.upsert_games([scheduled])
+    db_session.commit()
+
+    summary = writer.upsert_games([GAME])
+    db_session.commit()
+
+    assert summary.updated == 1
+    game = db_session.query(Game).filter_by(nba_game_id=GAME["nba_game_id"]).one()
+    assert game.status == "final"
+    assert game.home_points == 118

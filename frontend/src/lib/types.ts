@@ -96,3 +96,118 @@ export interface TeamDetail {
   recent: TeamGame[];
   upcoming: TeamGame[];
 }
+
+/* ---------- Player props ---------- */
+
+export const PROP_STATS = [
+  "points",
+  "rebounds",
+  "assists",
+  "fg3_made",
+  "pra",
+] as const;
+
+export type PropStat = (typeof PROP_STATS)[number];
+export type PropDirection = "over" | "under";
+
+export interface PropLine {
+  line: number;
+  over_probability: number;
+  under_probability: number;
+}
+
+export interface PropMarket {
+  stat: PropStat;
+  label: string;
+  projection: number;
+  line: number;
+  over_probability: number;
+  under_probability: number;
+  over_probability_with_availability: number | null;
+  under_probability_with_availability: number | null;
+  lines: PropLine[];
+}
+
+export interface PlayerProps {
+  player_id: number;
+  name: string;
+  team: string;
+  opponent: string;
+  is_home: boolean;
+  play_probability: number;
+  projected_minutes: number;
+  markets: Record<PropStat, PropMarket>;
+}
+
+export interface GameProps {
+  game_id: string;
+  date: string;
+  home_team: string;
+  away_team: string;
+  home_name: string;
+  away_name: string;
+  players: PlayerProps[];
+}
+
+export interface PropsSlate {
+  date: string;
+  model_version: string;
+  generated_at: string;
+  games: GameProps[];
+}
+
+export interface PropDate {
+  date: string;
+  games: number;
+}
+
+export interface PropDates {
+  dates: PropDate[];
+}
+
+export interface PropsHealth {
+  status: string;
+  service: string;
+  model_ready: boolean;
+  model_version: string | null;
+}
+
+export interface PropLeg {
+  player_id: number;
+  stat: PropStat;
+  line: number;
+  direction: PropDirection;
+}
+
+export interface ParlayRequest {
+  legs: PropLeg[];
+  date?: string;
+  include_availability?: boolean;
+  book_odds?: number;
+  draws?: number;
+}
+
+export interface ParlayLegOut extends PropLeg {
+  player_name: string;
+  team: string;
+  opponent: string;
+  stat_label: string;
+  projection: number;
+  probability: number;
+  conditional_probability: number;
+  play_probability: number;
+}
+
+export interface ParlayResponse {
+  date: string;
+  model_version: string;
+  n_legs: number;
+  draws: number;
+  include_availability: boolean;
+  joint_probability: number;
+  fair_decimal_odds: number | null;
+  book_odds: number | null;
+  expected_value: number | null;
+  kelly_fraction: number | null;
+  legs: ParlayLegOut[];
+}
