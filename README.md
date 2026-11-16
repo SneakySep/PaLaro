@@ -5,8 +5,8 @@
 
 PaLaro is a full-stack NBA game prediction platform. An XGBoost model is trained
 on historical results and team form, served through FastAPI, and presented in a
-wide, responsive Next.js dashboard with explanations, team profiles, and the
-full game archive.
+wide, responsive Next.js dashboard with explanations, team profiles, player
+props, a parlay builder, and the full game archive.
 
 ![PaLaro dashboard](docs/screenshots/dashboard.jpg)
 
@@ -14,6 +14,12 @@ full game archive.
 
 - **Upcoming slate** — the next seven days of predictions, grouped by date, with
   home/away win probabilities and model metadata.
+- **Player props** — per-player projections for points, rebounds, assists,
+  threes, and PRA, with over/under probabilities at five half-point lines and an
+  availability-adjusted view for each market.
+- **Parlay builder** — combine up to ten player-prop legs, price the joint
+  outcome with a same-player correlation-aware Monte Carlo simulation, and
+  compare fair odds against manual book odds for EV and Kelly sizing.
 - **Explainable forecasts** — each prediction breaks down the feature
   contributions that moved the model toward the home or away side.
 - **Browse the archive** — 3,800+ games filterable by status, team, season, and
@@ -40,6 +46,8 @@ full game archive.
 | --- | --- |
 | ![Boston Celtics team profile](docs/screenshots/team-profile.jpg) | ![Dark mode dashboard](docs/screenshots/dark.jpg) |
 
+![Player props board with a priced two-leg parlay](docs/screenshots/props.jpg)
+
 ## Stack
 
 | Layer | Technology |
@@ -59,7 +67,7 @@ PaLaro/
 │   ├── ml/             # trainer, inference wrapper, model artifacts
 │   ├── data_pipeline/  # ingestion + feature engineering
 │   ├── tests/
-│   └── scripts/        # ingest.py, train.py, sync_scoreboard.py
+│   └── scripts/        # ingest.py, train.py, train_players.py, sync_scoreboard.py
 ├── frontend/           # Next.js + Tailwind dashboard
 ├── docs/screenshots/   # README images
 ├── docker-compose.yml  # PostgreSQL
@@ -110,12 +118,17 @@ python -m scripts.ingest --season 2023-24
 # Train the model artifact used by /predict
 python -m scripts.train --season 2023
 
+# Train player availability, minutes, and prop models (writes
+# ml/model_artifacts/player/; defaults to a chronological split)
+python -m scripts.train_players --train-season 2023 --train-season 2024 --validation-season 2025 --test-season 2026
+
 # Upcoming schedule for the next 7 days (feeds /predict/upcoming)
 python -m scripts.sync_scoreboard --days 7
 ```
 
 The prediction endpoints return `503` until a trained artifact exists under
-`ml/model_artifacts/`.
+`ml/model_artifacts/`. The player-prop and parlay endpoints do the same until
+`ml/model_artifacts/player/` contains a trained bundle.
 
 > **Box scores require `BoxScoreTraditionalV3`.** stats.nba.com stopped
 > publishing V2 box scores as of the 2025-26 season; V2 returns an empty frame
@@ -154,6 +167,31 @@ on the response: the previous Wilson band was computed from a single sample and
 returned roughly `[0.09, 0.97]` for every prediction, which conveys no real
 information.
 
+### Player props
+
+Props use a two-stage design: an availability classifier and a minutes
+regressor, followed by five XGBoost stat regressors trained on the same
+zero-leakage rolling features. The 2023–24 seasons fit the models, 2025
+calibrates over/under probabilities from residual quantiles, and 2026 is the
+holdout. Availability is priced separately and can optionally be overlaid on
+parlay legs (a DNP settles every leg as a loss).
+
+2026 holdout, compared with a trailing-average baseline:
+
+| Target | Holdout MAE | Baseline MAE | Improvement |
+| --- | --- | --- | --- |
+| Minutes | 4.86 | 5.58 | +12.9% |
+| Points | 4.60 | 4.88 | +5.9% |
+| Rebounds | 1.87 | 1.96 | +4.7% |
+| Assists | 1.33 | 1.40 | +4.6% |
+| Threes | 0.90 | 0.91 | +0.7% |
+| PRA | 6.01 | 6.52 | +7.8% |
+
+Availability on the same holdout reaches ROC AUC `0.849`, log-loss `0.349`, and
+Brier `0.111` against an `81.6%` play rate. Threes are the hardest market — the
+model barely beats the baseline — so treat those probabilities as the least
+reliable on the board.
+
 ## API
 
 | Method | Endpoint | Description |
@@ -167,6 +205,10 @@ information.
 | GET | `/api/v1/predict/health` | Prediction-service health probe |
 | GET | `/api/v1/predict/upcoming?days=7` | Predictions for scheduled games in the next 1–14 days |
 | POST | `/api/v1/predict` | Score one game from a supplied feature vector |
+| GET | `/api/v1/props?date=2026-11-16` | Player projections and over/under prices for a slate; defaults to the next scheduled date |
+| GET | `/api/v1/props/dates` | Upcoming slate dates with scheduled game counts |
+| GET | `/api/v1/props/health` | Player-prop model health and version |
+| POST | `/api/v1/parlay` | Joint probability, fair odds, EV, and Kelly for 1–10 player-prop legs |
 
 `GET /api/v1/games` returns the total number of matching rows in the
 `X-Total-Count` header, so the dashboard can paginate without a second request.
@@ -174,6 +216,16 @@ Game results are ordered newest-first.
 
 `POST /api/v1/predict` returns `game_id`, `home_team`, `away_team`,
 `home_win_prob` (0–1), `model_version`, and feature explanations.
+
+`POST /api/v1/parlay` accepts up to ten legs shaped like
+`{"player_id": 1630532, "stat": "points", "line": 22.5, "direction": "over"}`
+— stats are `points`, `rebounds`, `assists`, `fg3_made`, and `pra`, and lines
+must be half-points. It also accepts `date`, `include_availability`, optional
+combined `book_odds`, and `draws` (2,000–100,000). Same-player legs are drawn
+from a Gaussian copula fitted to out-of-sample residuals, so `pra` stays exactly
+`points + rebounds + assists`; legs on different players are treated as
+independent. The response includes `joint_probability`, `fair_decimal_odds`,
+`expected_value`, `kelly_fraction`, and per-leg probabilities.
 
 Makefile shortcuts: `make db-up`, `make backend-run`, `make frontend-run`, and
 `make setup`.
@@ -189,7 +241,8 @@ Makefile shortcuts: `make db-up`, `make backend-run`, `make frontend-run`, and
 7. Minimal animated UI ✅
 8. Walk-forward validation ✅
 9. Wide dashboard, team profiles/directory, and official logos ✅
-10. Live data providers + user accounts
+10. Player props + parlay builder ✅
+11. Live data providers + user accounts
 
 ## Prerequisites
 
