@@ -17,6 +17,7 @@ import {
   getGames,
   getHealth,
   getModelMetrics,
+  getPropDates,
   getSeasons,
   getTeams,
   getUpcomingPredictions,
@@ -393,7 +394,20 @@ function HomeContent() {
   const upcomingQuery = useQuery({
     queryKey: ["upcoming-predictions"],
     queryFn: () => getUpcomingPredictions(7),
+    // Upcoming scoring is comparatively expensive and only renders on the
+    // predictions tab. Scoping it keeps direct props/browse links from waiting
+    // behind it (and from re-running it every minute).
+    enabled: tab === "predictions",
     refetchInterval: 60_000,
+  });
+
+  // The dates endpoint is cheap and already powers the props rail. Sharing the
+  // same query key lets the page header and the props workspace dedupe it.
+  const propDatesQuery = useQuery({
+    queryKey: ["prop-dates"],
+    queryFn: getPropDates,
+    enabled: tab !== "predictions",
+    staleTime: 60_000,
   });
 
   const gamesQuery = useQuery({
@@ -439,10 +453,29 @@ function HomeContent() {
     return [...map.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
   }, [predictions]);
 
+  const now = new Date();
+  const todayIso = localIsoDate(now);
+  const horizonIso = localIsoDate(
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7)
+  );
+  const propDates = propDatesQuery.data?.dates;
+  const propUpcomingCount =
+    propDates != null
+      ? propDates
+          .filter(
+            (entry) => entry.date >= todayIso && entry.date <= horizonIso
+          )
+          .reduce((sum, entry) => sum + entry.games, 0)
+      : null;
+  const propTodayCount =
+    propDates?.find((entry) => entry.date === todayIso)?.games ?? null;
+
   const todayCount =
-    predictions?.filter((p) => p.game_date === localIsoDate(new Date())).length ??
-    null;
-  const upcomingCount = predictions?.length ?? null;
+    tab === "predictions"
+      ? predictions?.filter((p) => p.game_date === todayIso).length ?? null
+      : propTodayCount;
+  const upcomingCount =
+    tab === "predictions" ? (predictions?.length ?? null) : propUpcomingCount;
   const accuracy = metricsQuery.data?.accuracy;
   const accuracyLabel =
     accuracy != null ? `${(accuracy * 100).toFixed(1)}%` : "—";

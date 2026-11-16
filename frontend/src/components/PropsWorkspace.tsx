@@ -233,8 +233,13 @@ function MarketCell({
       <span className="mt-0.5 font-display text-[18px] font-semibold leading-none tracking-[-0.01em] tabular-nums text-ink">
         {market.projection.toFixed(1)}
       </span>
-      <span className="mt-1 truncate text-[9.5px] tabular-nums text-muted">
-        {direction === "over" ? "O" : "U"} {line} · {formatPercent(probability, 0)}
+      <span className="mt-1 flex items-baseline justify-between gap-1 text-[9.5px] tabular-nums text-muted">
+        <span className="whitespace-nowrap">
+          {direction === "over" ? "O" : "U"} {line}
+        </span>
+        <span className="whitespace-nowrap">
+          {formatPercent(probability, 0)}
+        </span>
       </span>
     </button>
   );
