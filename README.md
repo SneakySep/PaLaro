@@ -67,7 +67,7 @@ PaLaro/
 │   ├── ml/             # trainer, inference wrapper, model artifacts
 │   ├── data_pipeline/  # ingestion + feature engineering
 │   ├── tests/
-│   └── scripts/        # ingest.py, train.py, train_players.py, sync_scoreboard.py
+│   └── scripts/        # ingest.py, train.py, train_players.py, sync_scoreboard.py, sync_live.py
 ├── frontend/           # Next.js + Tailwind dashboard
 ├── docs/screenshots/   # README images
 ├── docker-compose.yml  # PostgreSQL
@@ -125,6 +125,35 @@ python -m scripts.train_players --train-season 2023 --train-season 2024 --valida
 # Upcoming schedule for the next 7 days (feeds /predict/upcoming)
 python -m scripts.sync_scoreboard --days 7
 ```
+
+### Live updates
+
+The backend keeps the archive current on its own. On startup (and every 10
+minutes after) it refreshes the last two days of scoreboards, extends the
+schedule eight days out, and fetches box scores for any game that just went
+final. It also reconciles the whole current season from the league game log at
+startup and every six hours, so a restart heals days missed while the server was
+off. The dashboard polls props and browse data every five minutes.
+
+The scheduler runs inside the FastAPI process and assumes a **single API
+worker**. If you run multiple workers, set `LIVE_SYNC_ENABLED=false` and run the
+standalone worker instead:
+
+```powershell
+# One repair pass (also useful from a cron/task scheduler)
+python -m scripts.sync_live --once --reconcile-season
+
+# Continuous worker, same behavior as the in-process scheduler
+python -m scripts.sync_live --watch --interval 600
+```
+
+Settings (defaults shown): `LIVE_SYNC_ENABLED=true`,
+`LIVE_SYNC_INTERVAL_SECONDS=600`, `LIVE_SYNC_INITIAL_DELAY_SECONDS=10`,
+`LIVE_SYNC_LOOKBACK_DAYS=2`, `LIVE_SYNC_HORIZON_DAYS=8`,
+`LIVE_SYNC_BOX_BATCH=40`, `LIVE_SYNC_RECONCILE_HOURS=6`. Box scores are fetched
+newest-first and capped per pass; a game whose box score has not been published
+yet is retried on a later pass. Only finals are accepted, so a live game's
+partial stats never enter the props features.
 
 The prediction endpoints return `503` until a trained artifact exists under
 `ml/model_artifacts/`. The player-prop and parlay endpoints do the same until

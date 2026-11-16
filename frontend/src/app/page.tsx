@@ -408,6 +408,7 @@ function HomeContent() {
     queryFn: getPropDates,
     enabled: tab !== "predictions",
     staleTime: 60_000,
+    refetchInterval: 5 * 60_000,
   });
 
   const gamesQuery = useQuery({
@@ -423,6 +424,8 @@ function HomeContent() {
         offset,
       }),
     placeholderData: keepPreviousData,
+    // Keep completed results current while the archive is open.
+    refetchInterval: 5 * 60_000,
   });
 
   const apiState = healthQuery.isLoading

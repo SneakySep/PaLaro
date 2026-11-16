@@ -25,7 +25,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import settings
-from app.models import Game
+from app.models import Game, PlayerGameStat
 from app.services.player_directory import resolve_names
 from data_pipeline.features.player_build import (
     PlayerDataset,
@@ -156,8 +156,17 @@ def _round(value: float, digits: int = _PROB_DIGITS) -> float:
     return float(round(float(value), digits))
 
 
-def _final_signature(session: Session) -> tuple[int, int, str]:
-    """Identity of the completed-game snapshot the feature frame was built on."""
+def _final_signature(
+    session: Session,
+) -> tuple[int, int, str, int, int]:
+    """Identity of the completed-game snapshot the feature frame was built on.
+
+    Box-score rows are part of the key: a game can become final a few seconds
+    before its player stats are published/inserted. Without the stat count, a
+    props request in that window could cache a dataset with the new final game
+    but without its players, and the later box-score write would not invalidate
+    it.
+    """
     count, max_id, latest = session.execute(
         select(
             func.count(Game.id),
@@ -169,7 +178,19 @@ def _final_signature(session: Session) -> tuple[int, int, str]:
             Game.away_points.is_not(None),
         )
     ).one()
-    return (int(count or 0), int(max_id or 0), str(latest or ""))
+    stat_count, max_stat_id = session.execute(
+        select(
+            func.count(PlayerGameStat.id),
+            func.max(PlayerGameStat.id),
+        )
+    ).one()
+    return (
+        int(count or 0),
+        int(max_id or 0),
+        str(latest or ""),
+        int(stat_count or 0),
+        int(max_stat_id or 0),
+    )
 
 
 def get_player_dataset(session: Session) -> PlayerDataset:
@@ -480,8 +501,8 @@ def player_market_lines(context: SlateContext, player_id: int) -> dict[str, floa
 
 
 __all__ = [
-    "GameProps",
     "GameInfo",
+    "GameProps",
     "PlayerModelNotReadyError",
     "PlayerProps",
     "PropDate",

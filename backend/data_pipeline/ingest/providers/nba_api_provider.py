@@ -264,6 +264,8 @@ class NBA_APIProvider(DataProvider):
         """
         from nba_api.stats.endpoints import BoxScoreTraditionalV3
 
+        self._throttle()
+
         try:
             box = BoxScoreTraditionalV3(game_id=game_id)
             frame = box.player_stats.get_data_frame()

@@ -5,7 +5,14 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.core.config import settings
 from app.db.base import Base
+
+
+@pytest.fixture(autouse=True)
+def _disable_live_sync(monkeypatch):
+    """Keep tests offline: TestClient enters the app lifespan."""
+    monkeypatch.setattr(settings, "live_sync_enabled", False)
 
 
 @pytest.fixture

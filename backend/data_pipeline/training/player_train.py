@@ -435,9 +435,9 @@ def train_player_models(
         "train_seasons": train_seasons,
         "validation_season": validation_season,
         "test_season": test_season,
-        "n_train": int(len(stat_train)),
-        "n_validation": int(len(stat_validation)),
-        "n_test": int(len(stat_test)),
+        "n_train": len(stat_train),
+        "n_validation": len(stat_validation),
+        "n_test": len(stat_test),
         "availability": {
             "validation": _availability_metrics(
                 availability_validation["played"].to_numpy(), validation_availability

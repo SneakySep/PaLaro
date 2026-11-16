@@ -11,14 +11,13 @@ from __future__ import annotations
 
 import argparse
 import sys
-import time
 
-import requests
 from sqlalchemy import func, select
 
 from app.db.session import SessionLocal
 from app.models import Game, PlayerGameStat
 from data_pipeline.ingest.providers import NBA_APIProvider
+from data_pipeline.jobs.box_scores import fetch_box_with_retry
 from data_pipeline.store.postgres_writer import PostgresWriter
 
 
@@ -31,28 +30,6 @@ def _already_has_box(writer: PostgresWriter, nba_game_id: str) -> bool:
         .where(Game.nba_game_id == nba_game_id)
     )
     return (count or 0) > 0
-
-
-def _fetch_box(provider: NBA_APIProvider, game_id: str, attempts: int = 5) -> dict:
-    """Fetch one box score, retrying transient failures with backoff.
-
-    stats.nba.com intermittently rate-limits, briefly blocks rapid request
-    bursts, or returns a malformed payload that makes the endpoint parser raise
-    ``AttributeError`` (a ``None`` team-stats block). None of those are fatal
-    for a single game, so retry the whole fetch rather than aborting the run.
-    """
-    delay = 2.0
-    last: Exception | None = None
-    for i in range(attempts):
-        try:
-            return provider.get_box_score(game_id)
-        except (requests.exceptions.RequestException, AttributeError, KeyError) as exc:
-            last = exc
-            print(f"    retry {i + 1}/{attempts} for {game_id} ({exc.__class__.__name__}) ...")
-            time.sleep(delay)
-            delay *= 2
-    assert last is not None
-    raise last
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -128,7 +105,7 @@ def run_backfill(args: argparse.Namespace) -> int:
                     continue
                 print(f"  box score {game_id} ...")
                 try:
-                    box = _fetch_box(provider, game_id)
+                    box = fetch_box_with_retry(provider, game_id)
                 except Exception as exc:  # one bad game must not abort the season
                     consecutive_failures += 1
                     print(f"  skipped {game_id}: {exc.__class__.__name__}")

@@ -442,7 +442,7 @@ def build_player_features(
     for window in (5, 10):
         full[f"games_played_last_{window}"] = (
             full.groupby("player_id", sort=False)["played"]
-            .transform(lambda s: s.shift(1).rolling(window, min_periods=1).sum())
+            .transform(lambda s, w=window: s.shift(1).rolling(w, min_periods=1).sum())
             .fillna(0)
         )
     last_played = full["game_date"].where(full["played"].eq(1))
@@ -599,7 +599,7 @@ def upcoming_player_features(
     latest = played.sort_values(["player_id", "game_date", "game_id"]).groupby(
         "player_id", sort=False
     ).tail(1)
-    latest_team = dict(zip(latest["player_id"], latest["team_id"]))
+    latest_team = dict(zip(latest["player_id"], latest["team_id"], strict=True))
 
     # Resolve candidates per fixture before grouping histories, so each player
     # is featurised once even if several teams are in action.

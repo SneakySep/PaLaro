@@ -80,7 +80,7 @@ def list_props(
 def price_parlay_endpoint(
     request: ParlayRequest, db: Session = Depends(get_db)
 ) -> ParlayResponse:
-    """Joint probability (and optional EV) for 1–10 player-prop legs."""
+    """Joint probability (and optional EV) for 1-10 player-prop legs."""
     try:
         return price_parlay(db, request)
     except ParlayValidationError as exc:

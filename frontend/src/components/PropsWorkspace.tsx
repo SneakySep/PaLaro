@@ -441,12 +441,15 @@ export function PropsWorkspace({
     queryKey: ["prop-dates"],
     queryFn: getPropDates,
     staleTime: 60_000,
+    // The backend syncs final scores and box scores every 10 minutes.
+    refetchInterval: 5 * 60_000,
   });
 
   const slateQuery = useQuery({
     queryKey: ["props-slate", dateParam || "default"],
     queryFn: () => getProps(dateParam || undefined),
     retry: false,
+    refetchInterval: 5 * 60_000,
   });
 
   const slate = slateQuery.data ?? null;
