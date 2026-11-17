@@ -253,11 +253,13 @@ def default_slate_date(session: Session) -> date | None:
     )
 
 
-def _load_games(session: Session, target: date) -> list[GameInfo]:
+def _load_games(
+    session: Session, target: date, status: str = "scheduled"
+) -> list[GameInfo]:
     games = session.execute(
         select(Game)
         .options(joinedload(Game.home_team), joinedload(Game.away_team))
-        .where(Game.status == "scheduled", Game.game_date == target)
+        .where(Game.status == status, Game.game_date == target)
         .order_by(Game.home_team_id, Game.id)
     ).scalars().all()
     return [
@@ -302,31 +304,19 @@ def _fixtures(games: list[GameInfo]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _season_for(game_date: date) -> int:
-    """NBA season start year (October 2026 -> 2026)."""
-    return game_date.year if game_date.month >= 7 else game_date.year - 1
+def build_slate_context(
+    target: date,
+    games: list[GameInfo],
+    dataset: PlayerDataset,
+    artifact: PropModelArtifact,
+) -> SlateContext:
+    """Score point-in-time features for an arbitrary set of fixtures.
 
-
-def load_slate_context(session: Session, target: date | None = None) -> SlateContext:
-    """Build (or reuse) the feature/prediction snapshot for one slate."""
-    resolved = target or default_slate_date(session)
-    if resolved is None:
-        raise SlateNotFoundError("no upcoming games are scheduled")
-
-    artifact = get_player_artifact()
-    signature = _final_signature(session)
-    cache_key = (signature, resolved.isoformat(), artifact.version)
-    with _CACHE_LOCK:
-        cached = _SLATE_CACHE.get(cache_key)
-        if cached is not None:
-            _SLATE_CACHE.move_to_end(cache_key)
-            return cached
-
-    games = _load_games(session, resolved)
-    if not games:
-        raise SlateNotFoundError(f"no scheduled games on {resolved.isoformat()}")
-
-    dataset = get_player_dataset(session)
+    Used by :func:`load_slate_context` for upcoming games and by the historical
+    parlay replay, which supplies completed games and a full-history dataset.
+    Either way ``upcoming_player_features`` only reads rows before each fixture
+    date, so the snapshot stays leakage-free.
+    """
     fixtures = _fixtures(games)
     features = upcoming_player_features(dataset, fixtures)
     if not features.empty:
@@ -335,8 +325,8 @@ def load_slate_context(session: Session, target: date | None = None) -> SlateCon
     else:
         predictions = {}
 
-    context = SlateContext(
-        target=resolved,
+    return SlateContext(
+        target=target,
         model_version=artifact.version,
         games=games,
         features=features,
@@ -352,16 +342,59 @@ def load_slate_context(session: Session, target: date | None = None) -> SlateCon
             }
         ),
     )
-    with _CACHE_LOCK:
-        _SLATE_CACHE[cache_key] = context
-        while len(_SLATE_CACHE) > _SLATE_CACHE_SIZE:
-            _SLATE_CACHE.popitem(last=False)
+
+
+def load_slate_context(
+    session: Session,
+    target: date | None = None,
+    *,
+    status: str = "scheduled",
+    use_cache: bool = True,
+) -> SlateContext:
+    """Build (or reuse) the feature/prediction snapshot for one slate.
+
+    ``status="final"`` replays a completed slate. The feature builder filters
+    every history slice to dates before the fixture, so the full current
+    dataset can be reused without leaking results into the replay.
+    """
+    resolved = target or default_slate_date(session)
+    if resolved is None:
+        raise SlateNotFoundError("no upcoming games are scheduled")
+
+    artifact = get_player_artifact()
+    signature = _final_signature(session)
+    cache_key = (signature, resolved.isoformat(), artifact.version, status)
+    if use_cache:
+        with _CACHE_LOCK:
+            cached = _SLATE_CACHE.get(cache_key)
+            if cached is not None:
+                _SLATE_CACHE.move_to_end(cache_key)
+                return cached
+
+    games = _load_games(session, resolved, status)
+    if not games:
+        raise SlateNotFoundError(
+            f"no {status} games on {resolved.isoformat()}"
+        )
+
+    dataset = get_player_dataset(session)
+    context = build_slate_context(resolved, games, dataset, artifact)
+    if use_cache:
+        with _CACHE_LOCK:
+            _SLATE_CACHE[cache_key] = context
+            while len(_SLATE_CACHE) > _SLATE_CACHE_SIZE:
+                _SLATE_CACHE.popitem(last=False)
     return context
+
+
+def default_prop_line(projection: float) -> float:
+    """The UI's primary half-point line for a projection."""
+    return max(0.5, math.floor(projection) + 0.5)
 
 
 def _line_grid(projection: float) -> tuple[list[float], float]:
     """Five consecutive half-point lines with the projection's line in grid."""
-    center = max(0.5, math.floor(projection) + 0.5)
+    center = default_prop_line(projection)
     start = max(0.5, center - 2.0)
     lines = [start + offset for offset in range(5)]
     return lines, center

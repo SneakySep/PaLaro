@@ -137,7 +137,21 @@ def _leg_context(
 
 
 def price_parlay(session, request: ParlayRequest) -> ParlayResponse:
-    """Simulate the requested legs and return joint odds plus EV."""
+    """Load the requested slate and price the legs against it."""
+    try:
+        context = load_slate_context(session, request.date)
+    except SlateNotFoundError as exc:
+        raise ParlayValidationError(str(exc)) from exc
+    return price_context(context, request)
+
+
+def price_context(context: SlateContext, request: ParlayRequest) -> ParlayResponse:
+    """Simulate the requested legs against an existing slate snapshot.
+
+    Split out from :func:`price_parlay` so historical replays can build a
+    point-in-time ``SlateContext`` and price it through exactly the same
+    arithmetic the live endpoint uses.
+    """
     seen: set[tuple[int, str]] = set()
     for leg in request.legs:
         key = (int(leg.player_id), leg.stat)
@@ -146,11 +160,6 @@ def price_parlay(session, request: ParlayRequest) -> ParlayResponse:
                 f"duplicate leg for player {leg.player_id} / {leg.stat}"
             )
         seen.add(key)
-
-    try:
-        context = load_slate_context(session, request.date)
-    except SlateNotFoundError as exc:
-        raise ParlayValidationError(str(exc)) from exc
 
     player_ids = sorted({int(leg.player_id) for leg in request.legs})
     rows: dict[int, tuple[int, pd.Series, str, str, str]] = {

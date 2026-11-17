@@ -596,43 +596,81 @@ def upcoming_player_features(
     team_games["game_date"] = pd.to_datetime(team_games["game_date"])
     played = frame[frame["played"].eq(1)]
     played_by_game = played.groupby("game_id")["player_id"].apply(set).to_dict()
-    latest = played.sort_values(["player_id", "game_date", "game_id"]).groupby(
-        "player_id", sort=False
-    ).tail(1)
-    latest_team = dict(zip(latest["player_id"], latest["team_id"], strict=True))
-
-    # Resolve candidates per fixture before grouping histories, so each player
-    # is featurised once even if several teams are in action.
-    fixtures = fixtures.copy()
-    fixtures["game_date"] = pd.to_datetime(fixtures["game_date"])
-    candidate_ids: set[int] = set()
-    team_window_cache: dict[tuple[int, pd.Timestamp], pd.DataFrame] = {}
-    for row in fixtures.itertuples(index=False):
-        key = (int(row.team_id), row.game_date)
-        window = team_window_cache.get(key)
-        if window is None:
-            window = team_games[
-                (team_games["team_id"] == row.team_id)
-                & (team_games["game_date"] < row.game_date)
-            ].sort_values(["game_date", "game_id"]).tail(10)
-            team_window_cache[key] = window
-        for game_id in window["game_id"]:
-            candidate_ids.update(played_by_game.get(int(game_id), set()))
-    candidate_ids = {
-        player_id
-        for player_id in candidate_ids
-        if latest_team.get(player_id) in set(fixtures["team_id"])
-    }
 
     histories = {
-        player_id: group.sort_values(["game_date", "game_id"])
-        for player_id, group in frame[frame["player_id"].isin(candidate_ids)].groupby(
-            "player_id", sort=False
-        )
+        int(player_id): group.sort_values(["game_date", "game_id"])
+        for player_id, group in frame.groupby("player_id", sort=False)
     }
 
+    # Resolve candidates per fixture. A player belongs to the team that
+    # appeared in the trailing-ten-game window *and* was still their most
+    # recent team as of this fixture date. Filtering on a global "latest team"
+    # would leak a later trade into a historical replay.
+    fixtures = fixtures.copy()
+    fixtures["game_date"] = pd.to_datetime(fixtures["game_date"])
+    team_window_cache: dict[tuple[int, pd.Timestamp], list[int]] = {}
+    history_cache: dict[tuple[int, pd.Timestamp], pd.DataFrame] = {}
+    team_season_cache: dict[tuple[int, int, pd.Timestamp], bool] = {}
+    fixture_candidates: list[list[int]] = []
+    for row in fixtures.itertuples(index=False):
+        team_id = int(row.team_id)
+        season = int(row.season)
+        game_date = row.game_date
+        key = (team_id, game_date)
+        game_ids = team_window_cache.get(key)
+        if game_ids is None:
+            window = team_games[
+                (team_games["team_id"] == team_id)
+                & (team_games["game_date"] < game_date)
+            ].sort_values(["game_date", "game_id"]).tail(10)
+            game_ids = [int(game_id) for game_id in window["game_id"]]
+            team_window_cache[key] = game_ids
+
+        season_key = (team_id, season, game_date)
+        season_started = team_season_cache.get(season_key)
+        if season_started is None:
+            season_started = bool(
+                (
+                    (team_games["team_id"] == team_id)
+                    & (team_games["season"] == season)
+                    & (team_games["game_date"] < game_date)
+                ).any()
+            )
+            team_season_cache[season_key] = season_started
+
+        candidate_ids: set[int] = set()
+        for game_id in game_ids:
+            candidate_ids.update(
+                int(player_id)
+                for player_id in played_by_game.get(game_id, set())
+            )
+
+        candidates: list[int] = []
+        for player_id in sorted(candidate_ids):
+            history_key = (player_id, game_date)
+            before = history_cache.get(history_key)
+            if before is None:
+                history = histories.get(player_id)
+                if history is None:
+                    continue
+                before = history[history["game_date"] < game_date]
+                history_cache[history_key] = before
+            appearances = before[before["played"].eq(1)]
+            if appearances.empty:
+                continue
+            if int(appearances["team_id"].iloc[-1]) != team_id:
+                continue
+            # Once a team has played this season, only players whose last
+            # appearance was also this season are on the current roster. The
+            # trailing-ten window otherwise carries last season's departed
+            # players into the first weeks of a new season.
+            if season_started and int(appearances["season"].iloc[-1]) != season:
+                continue
+            candidates.append(player_id)
+        fixture_candidates.append(candidates)
+
     output: list[dict[str, float | int | str]] = []
-    for fixture in fixtures.itertuples(index=False):
+    for fixture_index, fixture in enumerate(fixtures.itertuples(index=False)):
         team_id = int(fixture.team_id)
         opponent_id = int(fixture.opponent_team_id)
         game_date = fixture.game_date
@@ -640,15 +678,8 @@ def upcoming_player_features(
         team = _team_snapshot(team_games, team_id, season, game_date)
         opponent = _team_snapshot(team_games, opponent_id, season, game_date)
 
-        candidates = [
-            player_id
-            for player_id, history in histories.items()
-            if latest_team.get(player_id) == team_id
-            and (history["game_id"] != fixture.game_id).all()
-        ]
-        for player_id in candidates:
-            history = histories[player_id]
-            history = history[history["game_date"] < game_date]
+        for player_id in fixture_candidates[fixture_index]:
+            history = history_cache[(player_id, game_date)]
             appearances = history[history["played"].eq(1)]
             if appearances.empty:
                 continue

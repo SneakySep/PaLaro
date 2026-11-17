@@ -407,3 +407,93 @@ def test_upcoming_features_match_batch_builder(db_session) -> None:
                 equal_nan=True,
                 err_msg=f"player {player_id} feature {column}",
             )
+
+
+def test_upcoming_features_use_the_team_as_of_the_fixture_date(db_session) -> None:
+    """A later trade must not rewrite who a player played for earlier."""
+    a = _add_team(db_session, 1, "AAA")
+    b = _add_team(db_session, 2, "BBB")
+    c = _add_team(db_session, 3, "CCC")
+
+    # Player 1 moves A -> B -> A. The final A game is after the fixture date,
+    # so a global "latest team" would incorrectly put him on A in the replay.
+    first = _add_game(
+        db_session, "G1", 2023, date(2023, 10, 1), a, c, 100, 90
+    )
+    _add_line(db_session, first, a, 1, "P One", 30.0, 20)
+    _add_line(db_session, first, c, 4, "P Four", 30.0, 12)
+    second = _add_game(
+        db_session, "G2", 2023, date(2023, 10, 3), b, c, 101, 92
+    )
+    _add_line(db_session, second, b, 1, "P One", 28.0, 18)
+    _add_line(db_session, second, b, 3, "P Three", 26.0, 10)
+    _add_line(db_session, second, c, 4, "P Four", 30.0, 13)
+    third = _add_game(
+        db_session, "G3", 2023, date(2023, 10, 5), a, c, 104, 95
+    )
+    _add_line(db_session, third, a, 1, "P One", 31.0, 22)
+    _add_line(db_session, third, a, 2, "P Two", 24.0, 8)
+    _add_line(db_session, third, c, 4, "P Four", 29.0, 11)
+    db_session.commit()
+
+    dataset = build_player_dataset(db_session)
+    fixtures = pd.DataFrame(
+        [
+            {
+                "game_id": 900 + offset,
+                "nba_game_id": f"F{offset}",
+                "season": 2023,
+                "game_date": pd.Timestamp(date(2023, 10, 4)),
+                "team_id": team_id,
+                "opponent_team_id": c,
+                "is_home": 1.0,
+            }
+            for offset, team_id in enumerate((a, b))
+        ]
+    )
+    fast = upcoming_player_features(dataset, fixtures)
+
+    a_players = set(fast[fast["game_id"] == 900]["player_id"])
+    b_players = set(fast[fast["game_id"] == 901]["player_id"])
+    # On Oct 4 player 1 was on B, not A, and had not yet returned to A.
+    assert 1 not in a_players
+    assert 1 in b_players
+    assert fast[(fast["game_id"] == 901) & (fast["player_id"] == 1)].iloc[0][
+        "team_id"
+    ] == b
+
+
+def test_candidates_drop_prior_season_players_once_a_new_season_starts(
+    db_session,
+) -> None:
+    a = _add_team(db_session, 1, "AAA")
+    c = _add_team(db_session, 3, "CCC")
+    old = _add_game(db_session, "OLD", 2023, date(2023, 10, 1), a, c, 100, 90)
+    _add_line(db_session, old, a, 1, "P One", 30.0, 20)
+    _add_line(db_session, old, c, 4, "P Four", 30.0, 12)
+    new = _add_game(db_session, "NEW", 2024, date(2024, 10, 1), a, c, 105, 95)
+    _add_line(db_session, new, a, 2, "P Two", 28.0, 15)
+    _add_line(db_session, new, c, 4, "P Four", 29.0, 13)
+    db_session.commit()
+
+    dataset = build_player_dataset(db_session)
+    fixtures = pd.DataFrame(
+        [
+            {
+                "game_id": 950,
+                "nba_game_id": "F9",
+                "season": 2024,
+                "game_date": pd.Timestamp(date(2024, 10, 3)),
+                "team_id": a,
+                "opponent_team_id": c,
+                "is_home": 1.0,
+            }
+        ]
+    )
+    fast = upcoming_player_features(dataset, fixtures)
+    players = set(fast[fast["game_id"] == 950]["player_id"])
+
+    # Player 1's last appearance is from last season; he is no longer treated
+    # as a current roster candidate. Player 2 has played this season.
+    assert 1 not in players
+    assert 2 in players

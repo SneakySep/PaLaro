@@ -221,6 +221,48 @@ Brier `0.111` against an `81.6%` play rate. Threes are the hardest market — th
 model barely beats the baseline — so treat those probabilities as the least
 reliable on the board.
 
+### Parlay calibration
+
+Training metrics evaluate each leg in isolation. The parlay endpoint predicts a
+joint event, so `scripts.backtest_parlay` replays completed slates and settles
+sampled parlays against real box scores:
+
+```powershell
+cd backend
+python -m scripts.backtest_parlay --season 2026
+python -m scripts.backtest_parlay --start 2026-10-20 --end 2026-11-16 `
+  --samples-per-bucket 20 --output ml/reports/parlay.json
+```
+
+The replay builds every slate from point-in-time features (only games before the
+fixture date), samples 2–6 leg parlays across same-player, same-game, and
+cross-game compositions, and prices each leg through the serving artifact. It
+reports Brier, log loss, Brier skill against the base rate, calibration slope,
+ECE, and reliability bins for both the conditional price and the availability
+overlay. Finals whose box scores have not been published yet are left out and
+listed in the report.
+
+2026 holdout (27 slates, 204 games, 4,284 sampled parlays, 5,000 draws):
+
+| View | Mean quoted | Observed | Brier | BSS | Slope |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Joint, conditional on all players appearing | 12.45% | 12.3% | 0.095 | +0.114 | 1.01 |
+| Joint, availability overlay (DNP = loss) | 6.88% | 5.8% | 0.050 | +0.084 | 0.92 |
+| Legs, conditional | 50.0% | 50.0% | 0.24 | +0.02 to +0.12 | 0.90–1.21 |
+| Legs, availability overlay | 42.1% | 37.0% | 0.219 | +0.060 | 1.05 |
+
+Conditional joint prices are calibrated: across 2–6 legs the engine's 12.5%
+parlays hit 12.3% of the time, and the calibration slope is 1.01. The
+availability overlay is the weak point: 2-leg parlays quote 17.9% but hit
+14.5%, because the availability model cannot see today's injury or rest news.
+That is the expected consequence of pricing DNPs from historical form alone.
+
+The replay also exposed a roster bug fixed alongside it: the candidate builder
+used a player's all-time latest team, so a later trade could rewrite his team
+in an earlier fixture. It now uses the team as of the fixture date and, once a
+season has started, requires an appearance in the current season so departed
+players are not listed.
+
 ## API
 
 | Method | Endpoint | Description |
