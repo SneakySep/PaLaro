@@ -161,6 +161,7 @@ class OddsApiProvider:
         self.quota_last_cost: int | None = None
         self.events_considered = 0
         self.events_requested = 0
+        self.events_with_quotes = 0
         self.region_units = self._region_units()
         self.cost_per_event = len(NBA_MARKETS) * self.region_units
 
@@ -195,6 +196,9 @@ class OddsApiProvider:
         except requests.RequestException as exc:
             raise OddsApiError(f"request failed: {exc}") from exc
 
+        # Reset first so a missing header cannot report a stale cost for this
+        # response. Empty responses are free, so the distinction matters.
+        self.quota_last_cost = None
         self._read_quota(response.headers)
         if response.status_code != 200:
             # The key lives in a header, never in the reported URL or body.
@@ -256,6 +260,7 @@ class OddsApiProvider:
         wanted = set(dates)
         self.events_considered = 0
         self.events_requested = 0
+        self.events_with_quotes = 0
         now = self.reference_time or datetime.now(UTC)
         if now.tzinfo is None:
             now = now.replace(tzinfo=UTC)
@@ -282,37 +287,63 @@ class OddsApiProvider:
         )
         self.events_considered = len(candidates)
 
-        limit = len(candidates)
+        # ``max_events`` counts events that actually yield prop quotes, not
+        # HTTP requests. Bookmakers post props at different times, and The Odds
+        # API does not charge for empty responses, so skipping a prop-less event
+        # and trying the next one does not spend extra credits.
+        target = len(candidates)
         if self.max_events is not None:
-            limit = min(limit, max(0, self.max_events))
+            target = min(target, max(0, self.max_events))
         if self.quota_remaining is not None:
             # The event list itself is free, so this reserve is based on the
             # quota reported before any costly event request is made.
             affordable = (
                 self.quota_remaining - self.min_credits
             ) // max(1, self.cost_per_event)
-            limit = min(limit, max(0, affordable))
-        if limit <= 0:
-            if self.quota_remaining is not None:
+            target = min(target, max(0, affordable))
+        if target <= 0:
+            if candidates:
                 logger.warning(
-                    "odds sync skipped: remaining=%s, min_credits=%s, "
-                    "cost_per_event=%s",
+                    "odds sync skipped: events=%s, remaining=%s, "
+                    "min_credits=%s, cost_per_event=%s",
+                    len(candidates),
                     self.quota_remaining,
                     self.min_credits,
                     self.cost_per_event,
                 )
+            else:
+                logger.info("odds sync found no pregame events")
             return []
 
-        if limit < len(candidates):
+        if target < len(candidates):
             # Rotate the window so daily runs do not always sample the same
             # earliest games. The date makes the choice deterministic.
             offset = now.astimezone(EASTERN).date().toordinal() % len(candidates)
             candidates = candidates[offset:] + candidates[:offset]
 
+        # Bound worst-case spend even if a charged response cannot be parsed.
+        budget = target * self.cost_per_event
+        spent = 0
         quotes: list[RawPropQuote] = []
-        for event in candidates[:limit]:
-            quotes.extend(self.event_quotes(event))
+        for event in candidates:
+            if self.events_with_quotes >= target:
+                break
+            if spent >= budget:
+                logger.warning(
+                    "odds sync reached its %s-credit budget; stopping early",
+                    budget,
+                )
+                break
+            event_quotes = self.event_quotes(event)
             self.events_requested += 1
+            spent += (
+                self.quota_last_cost
+                if self.quota_last_cost is not None
+                else self.cost_per_event
+            )
+            if event_quotes:
+                quotes.extend(event_quotes)
+                self.events_with_quotes += 1
             if (
                 self.quota_remaining is not None
                 and self.quota_remaining <= self.min_credits

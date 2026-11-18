@@ -308,6 +308,7 @@ def test_sync_prop_lines_reports_provider_metrics_on_an_empty_run(
     class _QuotaProvider(_StaticProvider):
         events_considered = 3
         events_requested = 2
+        events_with_quotes = 1
         quota_remaining = 42
         quota_used = 8
         quota_last_cost = 5
@@ -321,6 +322,7 @@ def test_sync_prop_lines_reports_provider_metrics_on_an_empty_run(
     assert report.quotes == 0
     assert report.events_considered == 3
     assert report.events_requested == 2
+    assert report.events_with_quotes == 1
     assert report.quota_remaining == 42
     assert report.quota_used == 8
     assert report.quota_last_cost == 5

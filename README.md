@@ -287,33 +287,67 @@ python -m scripts.sync_odds --csv data/odds/sample_tor_nyk_2026-11-17.csv
 ```
 
 The Odds API bulk `/odds` endpoint does not include player props, so the sync
-lists events (free) and requests the five prop markets per event. Each event
-request costs `markets × regions` credits — 5 credits with the default one US
-region — and the `--max-events` guard stops a run before it drains the quota.
-The key is sent in the `x-api-key` header, and the client reports remaining,
-used, and last-request credits after each run. Without a key, use the CSV
-importer; the committed sample is a working starting point.
+lists events (free) and requests the five prop markets per event. An event with
+all five markets costs `markets × regions` credits — 5 credits with the default
+one US region. The API does not charge for empty responses and charges only for
+markets actually returned, so `--max-events` counts events that produced prop
+quotes: the sync skips a game with no posted props and tries the next one
+without spending extra credits. The key is sent in the `x-api-key` header, and
+the client reports remaining, used, and last-request credits after each run.
+Without a key, use the CSV importer; the committed sample is a working starting
+point.
 
 ### Snapshot budget and scheduling
 
 The free 500-credit plan supports about 100 event requests per month. A full
 six-game slate costs 30 credits, so daily full-slate snapshots need a paid plan.
-For the free tier, start with one event per day and raise it to two after
-matching is verified:
+The recommended free-tier policy is two games per day, which costs about 300
+credits per month at 5 credits each and leaves room for manual syncs:
 
 ```powershell
-python -m scripts.sync_odds --days 1 --max-events 1 --min-credits 50 `
+python -m scripts.sync_odds --days 1 --max-events 2 --min-credits 50 `
   --report-json ml/reports/odds_sync/latest.json
 ```
+
+A live two-game run on 2026-11-18 considered 10 pregame events, requested 4 to
+find 2 with posted props, returned 115 quotes with no unmatched games or
+players, and spent 10 credits. It stored 57 new rows for ORL–PHI while
+confirming 58 unchanged DEN–BOS quotes; the cross-game parlay endpoint then
+priced the returned FanDuel legs at market odds. The verification runs used 35
+credits in total, leaving 465.
 
 `--max-events` and `--min-credits` default to `ODDS_SYNC_MAX_EVENTS` and
 `ODDS_SYNC_MIN_CREDITS`. The sync lists events for free, skips in-play games,
 rotates the selected window by date, and stops before spending below the
-reserve. Run the command daily from Windows Task Scheduler or cron; one event
-per day costs about 150 credits per month, while two costs about 300 and leaves
-room for manual syncs. A morning run stores one pregame snapshot per selected
-game, not a true closing line. Add a second pregame pass or historical odds
-later if closing-line value becomes a goal.
+reserve.
+
+#### Windows Task Scheduler
+
+`backend/scripts/run_odds_snapshot.ps1` refreshes the stored schedule seven days
+out, then runs the two-event snapshot and writes both the JSON report and an
+append-only `scheduler.log` under `backend/ml/reports/odds_sync/`. The
+`PaLaro Odds Snapshot` task runs it daily at **22:00 local time**. This machine
+is UTC+8, so that is 9 AM ET during EST and 10 AM ET during EDT — after
+sportsbooks post game-day props. If the machine timezone changes, adjust the
+trigger so it still lands in the US Eastern morning.
+
+```powershell
+# Run now, inspect the last result, or pause the schedule
+Start-ScheduledTask -TaskName "PaLaro Odds Snapshot"
+Get-ScheduledTaskInfo -TaskName "PaLaro Odds Snapshot"
+Disable-ScheduledTask -TaskName "PaLaro Odds Snapshot"
+```
+
+Running the wrapper manually with a date is useful for a controlled test:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass `
+  -File backend/scripts/run_odds_snapshot.ps1 -Date 2026-11-18
+```
+
+A morning run stores one pregame snapshot per selected game, not a true closing
+line. Add a second pregame pass or historical odds later if closing-line value
+becomes a goal.
 
 CSV format (extra columns are ignored):
 

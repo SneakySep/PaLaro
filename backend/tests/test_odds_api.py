@@ -169,6 +169,7 @@ def test_fetch_quotes_uses_header_auth_and_filters_live_and_other_dates() -> Non
 
     assert provider.events_considered == 1
     assert provider.events_requested == 1
+    assert provider.events_with_quotes == 1
     assert provider.cost_per_event == 5
     assert provider.quota_remaining == 35
     assert provider.quota_used == 5
@@ -197,6 +198,7 @@ def test_fetch_quotes_skips_a_live_event() -> None:
     assert len(session.calls) == 1
     assert provider.events_considered == 0
     assert provider.events_requested == 0
+    assert provider.events_with_quotes == 0
 
 
 def test_fetch_quotes_caps_events_to_the_credit_reserve() -> None:
@@ -231,6 +233,7 @@ def test_fetch_quotes_caps_events_to_the_credit_reserve() -> None:
     assert len(session.calls) == 2
     assert provider.events_considered == 3
     assert provider.events_requested == 1
+    assert provider.events_with_quotes == 1
     assert provider.quota_remaining == 7
 
 
@@ -263,6 +266,76 @@ def test_fetch_quotes_stops_when_quota_is_exhausted() -> None:
 
     assert len(session.calls) == 2
     assert provider.events_requested == 1
+    assert provider.events_with_quotes == 1
+
+
+def test_fetch_quotes_skips_prop_less_events() -> None:
+    events = [
+        _event("evt-empty", "2026-01-11T00:30:00Z"),
+        _event("evt-data", "2026-01-11T01:00:00Z"),
+    ]
+    session = _FakeSession(
+        [
+            _FakeResponse(events, headers={"x-requests-remaining": "50"}),
+            _FakeResponse(
+                {"id": "evt-empty", "bookmakers": []},
+                headers={"x-requests-remaining": "50", "x-requests-last": "0"},
+            ),
+            _FakeResponse(
+                _event_odds("evt-data", "2026-01-11T01:00:00Z"),
+                headers={"x-requests-remaining": "45", "x-requests-last": "5"},
+            ),
+        ]
+    )
+    provider = OddsApiProvider(
+        "secret-key",
+        session=session,
+        max_events=1,
+        min_credits=5,
+        reference_time=datetime(2026, 1, 10, 18, 0, tzinfo=UTC),
+    )
+
+    quotes = provider.fetch_quotes([date(2026, 1, 10)])
+
+    assert len(quotes) == 1
+    assert len(session.calls) == 3
+    assert str(session.calls[1]["url"]).endswith("/events/evt-empty/odds")
+    assert str(session.calls[2]["url"]).endswith("/events/evt-data/odds")
+    assert provider.events_considered == 2
+    assert provider.events_requested == 2
+    assert provider.events_with_quotes == 1
+    assert provider.quota_remaining == 45
+
+
+def test_fetch_quotes_stops_at_budget_for_charged_empty_responses() -> None:
+    events = [
+        _event("evt-a", "2026-01-11T00:30:00Z"),
+        _event("evt-b", "2026-01-11T01:00:00Z"),
+    ]
+    session = _FakeSession(
+        [
+            _FakeResponse(events, headers={"x-requests-remaining": "50"}),
+            _FakeResponse(
+                {"id": "evt-a", "bookmakers": []},
+                headers={"x-requests-remaining": "45", "x-requests-last": "5"},
+            ),
+        ]
+    )
+    provider = OddsApiProvider(
+        "secret-key",
+        session=session,
+        max_events=1,
+        min_credits=0,
+        reference_time=datetime(2026, 1, 10, 18, 0, tzinfo=UTC),
+    )
+
+    quotes = provider.fetch_quotes([date(2026, 1, 10)])
+
+    assert quotes == []
+    assert len(session.calls) == 2
+    assert provider.events_requested == 1
+    assert provider.events_with_quotes == 0
+    assert provider.quota_remaining == 45
 
 
 def test_bookmaker_and_region_units_are_priced_correctly() -> None:

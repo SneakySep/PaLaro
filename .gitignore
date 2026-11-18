@@ -16,6 +16,7 @@ backend/.venv/
 **/.ruff_cache/
 .ipynb_checkpoints/
 backend/ml/model_artifacts/
+backend/ml/reports/
 *.lock
 # ...but the pinned dependency lock IS committed; it is what CI installs from.
 !requirements.lock.txt

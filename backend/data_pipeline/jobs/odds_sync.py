@@ -121,6 +121,7 @@ class OddsSyncReport:
     unmatched_player_names: list[str] = field(default_factory=list)
     events_considered: int = 0
     events_requested: int = 0
+    events_with_quotes: int = 0
     quota_remaining: int | None = None
     quota_used: int | None = None
     quota_last_cost: int | None = None
@@ -134,7 +135,9 @@ class OddsSyncReport:
             f"duplicates={self.duplicates}, "
             f"unmatched games={self.unmatched_games}, "
             f"unmatched players={self.unmatched_players}, "
-            f"events={self.events_requested}/{self.events_considered}"
+            f"events={self.events_with_quotes} with data, "
+            f"{self.events_requested} requested, "
+            f"{self.events_considered} considered"
         )
 
 
@@ -346,6 +349,9 @@ def _copy_provider_metrics(report: OddsSyncReport, provider: object) -> None:
     )
     report.events_requested = int(
         getattr(provider, "events_requested", 0) or 0
+    )
+    report.events_with_quotes = int(
+        getattr(provider, "events_with_quotes", 0) or 0
     )
     report.quota_remaining = getattr(provider, "quota_remaining", None)
     report.quota_used = getattr(provider, "quota_used", None)
