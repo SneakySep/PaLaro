@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     # Display/price with this book first when it covers the slate.
     odds_preferred_book: str = ""
     odds_http_timeout_seconds: float = 20.0
+    # Daily snapshot budget. One event with five markets costs five credits;
+    # the free 500-credit plan supports about 100 event requests per month.
+    odds_sync_max_events: int = 1
+    odds_sync_min_credits: int = 50
 
 
 @lru_cache

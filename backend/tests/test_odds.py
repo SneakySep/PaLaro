@@ -237,6 +237,95 @@ def test_sync_prop_lines_matches_and_is_idempotent(db_session) -> None:
     assert (second.stored, second.duplicates) == (0, 1)
 
 
+def test_sync_prop_lines_records_a_line_reversion(db_session) -> None:
+    _seed_game(db_session)
+
+    first = sync_prop_lines(
+        db_session,
+        _StaticProvider([_quote("Player 1", line=20.5)]),
+        [_GAME_DATE.date()],
+    )
+    assert (first.stored, first.duplicates) == (1, 0)
+
+    second = sync_prop_lines(
+        db_session,
+        _StaticProvider(
+            [
+                _quote(
+                    "Player 1",
+                    line=22.5,
+                    captured_at=_GAME_DATE + timedelta(hours=1),
+                )
+            ]
+        ),
+        [_GAME_DATE.date()],
+    )
+    assert (second.stored, second.duplicates) == (1, 0)
+
+    third = sync_prop_lines(
+        db_session,
+        _StaticProvider(
+            [
+                _quote(
+                    "Player 1",
+                    line=20.5,
+                    captured_at=_GAME_DATE + timedelta(hours=2),
+                )
+            ]
+        ),
+        [_GAME_DATE.date()],
+    )
+    assert (third.stored, third.duplicates) == (1, 0)
+
+    rows = (
+        db_session.execute(select(PropLine).order_by(PropLine.captured_at))
+        .scalars()
+        .all()
+    )
+    assert [row.line for row in rows] == [20.5, 22.5, 20.5]
+
+
+def test_sync_prop_lines_keeps_alternate_lines_idempotent(db_session) -> None:
+    _seed_game(db_session)
+    provider = _StaticProvider(
+        [
+            _quote("Player 1", line=20.5),
+            _quote("Player 1", line=21.5),
+        ]
+    )
+
+    first = sync_prop_lines(db_session, provider, [_GAME_DATE.date()])
+    second = sync_prop_lines(db_session, provider, [_GAME_DATE.date()])
+
+    assert (first.stored, first.duplicates) == (2, 0)
+    assert (second.stored, second.duplicates) == (0, 2)
+    assert len(db_session.execute(select(PropLine)).scalars().all()) == 2
+
+
+def test_sync_prop_lines_reports_provider_metrics_on_an_empty_run(
+    db_session,
+) -> None:
+    class _QuotaProvider(_StaticProvider):
+        events_considered = 3
+        events_requested = 2
+        quota_remaining = 42
+        quota_used = 8
+        quota_last_cost = 5
+
+    report = sync_prop_lines(
+        db_session,
+        _QuotaProvider([]),
+        [_GAME_DATE.date()],
+    )
+
+    assert report.quotes == 0
+    assert report.events_considered == 3
+    assert report.events_requested == 2
+    assert report.quota_remaining == 42
+    assert report.quota_used == 8
+    assert report.quota_last_cost == 5
+
+
 def test_sync_prop_lines_repairs_an_invalid_id_by_name(db_session) -> None:
     _seed_game(db_session)
     provider = _StaticProvider([_quote("Player 1", player_id=999999)])

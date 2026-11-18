@@ -13,7 +13,7 @@ import unicodedata
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
@@ -119,7 +119,11 @@ class OddsSyncReport:
     unmatched_players: int = 0
     unmatched_game_labels: list[str] = field(default_factory=list)
     unmatched_player_names: list[str] = field(default_factory=list)
+    events_considered: int = 0
+    events_requested: int = 0
     quota_remaining: int | None = None
+    quota_used: int | None = None
+    quota_last_cost: int | None = None
 
     def summary(self) -> str:
         return (
@@ -129,7 +133,8 @@ class OddsSyncReport:
             f"quotes={self.quotes}, stored={self.stored}, "
             f"duplicates={self.duplicates}, "
             f"unmatched games={self.unmatched_games}, "
-            f"unmatched players={self.unmatched_players}"
+            f"unmatched players={self.unmatched_players}, "
+            f"events={self.events_requested}/{self.events_considered}"
         )
 
 
@@ -256,12 +261,31 @@ def _build_matcher(session: Session, as_of: date) -> _Matcher:
     )
 
 
-def _existing_quote_keys(
+_QuoteValues = tuple[float, float, float]
+_QuoteKey = tuple[int, int, str, str]
+
+
+def _timestamp(value: datetime) -> float:
+    try:
+        return value.timestamp()
+    except (OSError, OverflowError, ValueError):
+        return 0.0
+
+
+def _latest_quote_batches(
     session: Session, game_ids: Iterable[int]
-) -> set[tuple[int, int, str, str, float, float, float]]:
+) -> dict[_QuoteKey, set[_QuoteValues]]:
+    """Return the newest quote values for each player-market-book.
+
+    Duplicate detection must compare against the newest batch, not every row
+    ever stored. Otherwise a book that moves 20.5 -> 21.5 -> 20.5 would have its
+    return to 20.5 silently dropped as a duplicate, leaving a corrupt timeline.
+    Alternate lines posted in one market update share a timestamp, so all of
+    them remain idempotent within the same batch.
+    """
     ids = list({int(game_id) for game_id in game_ids})
     if not ids:
-        return set()
+        return {}
     rows = session.execute(
         select(
             PropLine.game_id,
@@ -271,20 +295,61 @@ def _existing_quote_keys(
             PropLine.line,
             PropLine.over_price,
             PropLine.under_price,
-        ).where(PropLine.game_id.in_(ids))
+            PropLine.captured_at,
+        )
+        .where(PropLine.game_id.in_(ids))
+        .order_by(
+            PropLine.game_id,
+            PropLine.nba_player_id,
+            PropLine.stat,
+            PropLine.sportsbook,
+            PropLine.captured_at.desc(),
+            PropLine.id.desc(),
+        )
     ).all()
-    return {
-        (
+
+    latest: dict[_QuoteKey, tuple[float, set[_QuoteValues]]] = {}
+    for (
+        game_id,
+        player_id,
+        stat,
+        sportsbook,
+        line,
+        over,
+        under,
+        captured_at,
+    ) in rows:
+        key = (
             int(game_id),
             int(player_id),
             str(stat),
             str(sportsbook),
+        )
+        value = (
             round(float(line), 2),
             round(float(over or 0.0), 3),
             round(float(under or 0.0), 3),
         )
-        for game_id, player_id, stat, sportsbook, line, over, under in rows
-    }
+        entry = latest.get(key)
+        if entry is None:
+            latest[key] = (_timestamp(captured_at), {value})
+            continue
+        newest_time, values = entry
+        if abs(_timestamp(captured_at) - newest_time) <= 1.0:
+            values.add(value)
+    return {key: values for key, (_, values) in latest.items()}
+
+
+def _copy_provider_metrics(report: OddsSyncReport, provider: object) -> None:
+    report.events_considered = int(
+        getattr(provider, "events_considered", 0) or 0
+    )
+    report.events_requested = int(
+        getattr(provider, "events_requested", 0) or 0
+    )
+    report.quota_remaining = getattr(provider, "quota_remaining", None)
+    report.quota_used = getattr(provider, "quota_used", None)
+    report.quota_last_cost = getattr(provider, "quota_last_cost", None)
 
 
 def sync_prop_lines(
@@ -310,6 +375,7 @@ def sync_prop_lines(
     games = _load_team_games(session, ordered_dates)
     quotes = provider.fetch_quotes(ordered_dates)
     report.quotes = len(quotes)
+    _copy_provider_metrics(report, provider)
     if not quotes:
         return report
 
@@ -330,7 +396,7 @@ def sync_prop_lines(
     if not matched:
         return report
 
-    existing = _existing_quote_keys(
+    existing = _latest_quote_batches(
         session, (entry.game.id for _, entry, _ in matched)
     )
     matchers: dict[date, _Matcher] = {}
@@ -359,14 +425,19 @@ def sync_prop_lines(
             int(player_id),
             quote.stat,
             quote.sportsbook,
+        )
+        value = (
             round(float(quote.line), 2),
             round(float(quote.over_price), 3),
             round(float(quote.under_price), 3),
         )
-        if key in existing:
+        values = existing.setdefault(key, set())
+        if value in values:
             report.duplicates += 1
             continue
-        existing.add(key)
+        # Track quotes inserted during this run as part of the newest batch so
+        # duplicate alternate lines in one provider response stay idempotent.
+        values.add(value)
         session.add(
             PropLine(
                 game_id=int(entry.game.id),
@@ -383,7 +454,6 @@ def sync_prop_lines(
         report.stored += 1
 
     session.commit()
-    report.quota_remaining = getattr(provider, "quota_remaining", None)
     return report
 
 

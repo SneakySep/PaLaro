@@ -16,8 +16,11 @@ no-op, while a moved line or price becomes a new row for the replay history.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
-from datetime import date, datetime, timedelta
+from dataclasses import asdict
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -31,7 +34,7 @@ from data_pipeline.ingest.providers.odds_csv import CsvOddsError, CsvOddsProvide
 from data_pipeline.jobs.odds_sync import OddsSyncReport, sync_prop_lines
 
 EASTERN = ZoneInfo("America/New_York")
-DEFAULT_DAYS = 3
+DEFAULT_DAYS = 1
 
 
 def _parse_date(value: str) -> date:
@@ -63,8 +66,25 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--max-events",
         type=int,
+        default=settings.odds_sync_max_events,
+        help=(
+            "Stop the Odds API sync after this many events "
+            "(default: ODDS_SYNC_MAX_EVENTS=1)"
+        ),
+    )
+    parser.add_argument(
+        "--min-credits",
+        type=int,
+        default=settings.odds_sync_min_credits,
+        help=(
+            "Keep at least this many API credits in reserve "
+            "(default: ODDS_SYNC_MIN_CREDITS=50)"
+        ),
+    )
+    parser.add_argument(
+        "--report-json",
         default=None,
-        help="Stop the Odds API sync after this many events (quota guard)",
+        help="Write the run report to this JSON file",
     )
     return parser
 
@@ -78,6 +98,7 @@ def _upcoming_dates(days: int) -> list[date]:
                 .where(
                     Game.game_date >= today,
                     Game.game_date < today + timedelta(days=days),
+                    Game.status == "scheduled",
                 )
                 .distinct()
                 .order_by(Game.game_date)
@@ -102,6 +123,7 @@ def _build_provider(args: argparse.Namespace) -> PropOddsProvider:
         bookmakers=settings.odds_api_bookmakers,
         timeout=settings.odds_http_timeout_seconds,
         max_events=args.max_events,
+        min_credits=args.min_credits,
     )
 
 
@@ -116,13 +138,35 @@ def _print_report(report: OddsSyncReport) -> None:
         for name in report.unmatched_player_names:
             print(f"    {name}", file=sys.stderr)
     if report.quota_remaining is not None:
-        print(f"  odds API credits remaining: {report.quota_remaining}")
+        print(
+            "  odds API credits: "
+            f"remaining={report.quota_remaining}, "
+            f"used={report.quota_used}, "
+            f"last request={report.quota_last_cost}"
+        )
+
+
+def _write_report(report: OddsSyncReport, path: str) -> None:
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    payload = asdict(report)
+    payload["generated_at"] = datetime.now(UTC).isoformat()
+    destination.write_text(
+        json.dumps(payload, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.days < 1:
         print("error: --days must be at least 1", file=sys.stderr)
+        return 2
+    if args.max_events < 1:
+        print("error: --max-events must be at least 1", file=sys.stderr)
+        return 2
+    if args.min_credits < 0:
+        print("error: --min-credits must be 0 or greater", file=sys.stderr)
         return 2
 
     dates = sorted(set(args.date or [])) or _upcoming_dates(args.days)
@@ -141,6 +185,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"odds sync failed: {exc}", file=sys.stderr)
         return 1
     _print_report(report)
+    if args.report_json:
+        _write_report(report, args.report_json)
     return 0
 
 

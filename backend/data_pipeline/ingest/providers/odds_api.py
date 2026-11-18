@@ -11,6 +11,7 @@ Docs: https://the-odds-api.com/liveapi/guides/v4/
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from typing import Any
@@ -139,6 +140,8 @@ class OddsApiProvider:
         timeout: float = 20.0,
         session: requests.Session | None = None,
         max_events: int | None = None,
+        min_credits: int = 0,
+        reference_time: datetime | None = None,
     ) -> None:
         if not api_key.strip():
             raise OddsApiError(
@@ -151,24 +154,52 @@ class OddsApiProvider:
         self.timeout = timeout
         self.session = session or requests.Session()
         self.max_events = max_events
+        self.min_credits = max(0, int(min_credits))
+        self.reference_time = reference_time
         self.quota_remaining: int | None = None
         self.quota_used: int | None = None
+        self.quota_last_cost: int | None = None
+        self.events_considered = 0
+        self.events_requested = 0
+        self.region_units = self._region_units()
+        self.cost_per_event = len(NBA_MARKETS) * self.region_units
+
+    def _region_units(self) -> int:
+        """Return the billable regions for one event request.
+
+        The odds API prices one event as ``markets x regions``. Up to ten
+        bookmakers count as one region, so requesting a short bookmaker list
+        does not make an event cheaper than the five prop markets it carries.
+        """
+        if self.bookmakers:
+            count = len(
+                [item for item in self.bookmakers.split(",") if item.strip()]
+            )
+            return max(1, math.ceil(count / 10))
+        count = len([item for item in self.regions.split(",") if item.strip()])
+        return max(1, count)
 
     # -- HTTP ---------------------------------------------------------------
 
     def _get(self, path: str, params: dict[str, Any]) -> Any:
-        request_params = {"apiKey": self.api_key, **params}
+        # Keep the key out of the URL so it cannot leak through proxy or access
+        # logs. The odds API accepts header authentication.
+        headers = {"x-api-key": self.api_key, "Accept": "application/json"}
         try:
             response = self.session.get(
-                f"{self.base_url}{path}", params=request_params, timeout=self.timeout
+                f"{self.base_url}{path}",
+                params=params,
+                headers=headers,
+                timeout=self.timeout,
             )
         except requests.RequestException as exc:
             raise OddsApiError(f"request failed: {exc}") from exc
 
         self._read_quota(response.headers)
         if response.status_code != 200:
-            # Never include the URL: it carries the API key.
+            # The key lives in a header, never in the reported URL or body.
             detail = response.text[:300] if response.text else "no response body"
+            detail = detail.replace(self.api_key, "[redacted]")
             raise OddsApiError(
                 f"HTTP {response.status_code} from the odds API: {detail}"
             )
@@ -181,6 +212,7 @@ class OddsApiProvider:
         for header, attribute in (
             ("x-requests-remaining", "quota_remaining"),
             ("x-requests-used", "quota_used"),
+            ("x-requests-last", "quota_last_cost"),
         ):
             value = headers.get(header)
             if value is None:
@@ -222,26 +254,72 @@ class OddsApiProvider:
 
     def fetch_quotes(self, dates: Sequence[date]) -> list[RawPropQuote]:
         wanted = set(dates)
-        quotes: list[RawPropQuote] = []
-        requests_made = 0
+        self.events_considered = 0
+        self.events_requested = 0
+        now = self.reference_time or datetime.now(UTC)
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=UTC)
+
+        candidates: list[dict[str, Any]] = []
         for event in self.events():
             game_date = _game_date(event.get("commence_time"))
             if game_date is None:
                 continue
             if wanted and game_date not in wanted:
                 continue
+            start = _parse_datetime(event.get("commence_time"))
+            if start is None or start <= now:
+                # The events endpoint includes in-play games. Prop snapshots
+                # are meant to be pregame, and a live event would waste credits.
+                continue
+            candidates.append(event)
+
+        candidates.sort(
+            key=lambda event: (
+                str(event.get("commence_time") or ""),
+                str(event.get("id") or ""),
+            )
+        )
+        self.events_considered = len(candidates)
+
+        limit = len(candidates)
+        if self.max_events is not None:
+            limit = min(limit, max(0, self.max_events))
+        if self.quota_remaining is not None:
+            # The event list itself is free, so this reserve is based on the
+            # quota reported before any costly event request is made.
+            affordable = (
+                self.quota_remaining - self.min_credits
+            ) // max(1, self.cost_per_event)
+            limit = min(limit, max(0, affordable))
+        if limit <= 0:
+            if self.quota_remaining is not None:
+                logger.warning(
+                    "odds sync skipped: remaining=%s, min_credits=%s, "
+                    "cost_per_event=%s",
+                    self.quota_remaining,
+                    self.min_credits,
+                    self.cost_per_event,
+                )
+            return []
+
+        if limit < len(candidates):
+            # Rotate the window so daily runs do not always sample the same
+            # earliest games. The date makes the choice deterministic.
+            offset = now.astimezone(EASTERN).date().toordinal() % len(candidates)
+            candidates = candidates[offset:] + candidates[:offset]
+
+        quotes: list[RawPropQuote] = []
+        for event in candidates[:limit]:
+            quotes.extend(self.event_quotes(event))
+            self.events_requested += 1
             if (
-                self.max_events is not None
-                and requests_made >= self.max_events
+                self.quota_remaining is not None
+                and self.quota_remaining <= self.min_credits
             ):
                 logger.warning(
-                    "odds sync stopped at max_events=%s", self.max_events
+                    "odds API credit reserve reached; stopping early"
                 )
-                break
-            quotes.extend(self.event_quotes(event))
-            requests_made += 1
-            if self.quota_remaining is not None and self.quota_remaining <= 0:
-                logger.warning("odds API quota exhausted; stopping early")
                 break
         return quotes
 

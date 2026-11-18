@@ -290,8 +290,30 @@ The Odds API bulk `/odds` endpoint does not include player props, so the sync
 lists events (free) and requests the five prop markets per event. Each event
 request costs `markets × regions` credits — 5 credits with the default one US
 region — and the `--max-events` guard stops a run before it drains the quota.
-The client reports remaining credits after each run. Without a key, use the CSV
+The key is sent in the `x-api-key` header, and the client reports remaining,
+used, and last-request credits after each run. Without a key, use the CSV
 importer; the committed sample is a working starting point.
+
+### Snapshot budget and scheduling
+
+The free 500-credit plan supports about 100 event requests per month. A full
+six-game slate costs 30 credits, so daily full-slate snapshots need a paid plan.
+For the free tier, start with one event per day and raise it to two after
+matching is verified:
+
+```powershell
+python -m scripts.sync_odds --days 1 --max-events 1 --min-credits 50 `
+  --report-json ml/reports/odds_sync/latest.json
+```
+
+`--max-events` and `--min-credits` default to `ODDS_SYNC_MAX_EVENTS` and
+`ODDS_SYNC_MIN_CREDITS`. The sync lists events for free, skips in-play games,
+rotates the selected window by date, and stops before spending below the
+reserve. Run the command daily from Windows Task Scheduler or cron; one event
+per day costs about 150 credits per month, while two costs about 300 and leaves
+room for manual syncs. A morning run stores one pregame snapshot per selected
+game, not a true closing line. Add a second pregame pass or historical odds
+later if closing-line value becomes a goal.
 
 CSV format (extra columns are ignored):
 
