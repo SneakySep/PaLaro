@@ -44,6 +44,17 @@ class Settings(BaseSettings):
         "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
     )
 
+    # Sportsbook lines (The Odds API). Leave the key empty to run with manual
+    # lines imported from CSV; the API is only called by ``scripts.sync_odds``.
+    odds_api_key: str = ""
+    odds_api_base_url: str = "https://api.the-odds-api.com"
+    # Comma-separated regions or bookmaker keys. ``bookmakers`` wins when set.
+    odds_api_regions: str = "us"
+    odds_api_bookmakers: str = ""
+    # Display/price with this book first when it covers the slate.
+    odds_preferred_book: str = ""
+    odds_http_timeout_seconds: float = 20.0
+
 
 @lru_cache
 def get_settings() -> Settings:

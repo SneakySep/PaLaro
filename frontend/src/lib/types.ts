@@ -126,6 +126,13 @@ export interface PropMarket {
   over_probability_with_availability: number | null;
   under_probability_with_availability: number | null;
   lines: PropLine[];
+  /** "book" when a sportsbook line anchors the market, "model" otherwise. */
+  line_source: "book" | "model";
+  book_line: number | null;
+  book_over_price: number | null;
+  book_under_price: number | null;
+  bookmaker: string | null;
+  book_updated_at: string | null;
 }
 
 export interface PlayerProps {
@@ -196,6 +203,9 @@ export interface ParlayLegOut extends PropLeg {
   probability: number;
   conditional_probability: number;
   play_probability: number;
+  /** Matched book price for this leg, when the line equals a stored quote. */
+  book_price: number | null;
+  bookmaker: string | null;
 }
 
 export interface ParlayResponse {
@@ -207,6 +217,8 @@ export interface ParlayResponse {
   joint_probability: number;
   fair_decimal_odds: number | null;
   book_odds: number | null;
+  book_odds_source: "manual" | "market" | null;
+  bookmaker: string | null;
   expected_value: number | null;
   kelly_fraction: number | null;
   legs: ParlayLegOut[];

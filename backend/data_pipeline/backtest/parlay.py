@@ -32,7 +32,7 @@ import warnings
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from itertools import pairwise
 from typing import Any
 
@@ -43,11 +43,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Game, PlayerGameStat
+from app.services.odds import BookBoard, load_book_board
 from app.services.player_predictor import (
     SlateContext,
     default_prop_line,
     get_player_artifact,
     load_slate_context,
+    slate_projections,
 )
 from data_pipeline.features.player_schemas import PROP_STATS
 
@@ -68,6 +70,12 @@ _JOINT_BIN_EDGES = (
     1.0,
 )
 _LOG_LOSS_EPS = 1e-4
+_ROI_EDGE_BANDS: tuple[tuple[float, float], ...] = (
+    (0.0, 0.05),
+    (0.05, 0.10),
+    (0.10, 0.20),
+    (0.20, math.inf),
+)
 
 
 # -- report models ----------------------------------------------------------
@@ -113,6 +121,40 @@ class BacktestConfig:
     draws: int = 5_000
     seed: int = 17
     stats: tuple[str, ...] = tuple(PROP_STATS)
+    use_book_lines: bool = False
+    min_edge: float = 0.02
+
+
+@dataclass
+class RoiGroup:
+    """Flat-stake results for the parlays that cleared an edge threshold."""
+
+    scope: str
+    keys: dict[str, str | int]
+    n: int
+    wins: int
+    dnps: int
+    played: int
+    hit_rate: float
+    mean_model: float
+    mean_implied: float
+    mean_edge: float
+    roi: float
+    calibration: CalibrationMetrics
+
+
+@dataclass
+class ValueBet:
+    date: date
+    composition: str
+    legs: int
+    bookmaker: str
+    price: float
+    model_probability: float
+    implied_probability: float
+    edge: float
+    won: bool
+    dnp: bool
 
 
 @dataclass
@@ -127,6 +169,12 @@ class BacktestReport:
     joint: dict[str, list[MetricsGroup]]
     legs: dict[str, list[MetricsGroup]]
     skipped_games: list[str] = field(default_factory=list)
+    bookmakers: list[str] = field(default_factory=list)
+    book_slates: int = 0
+    book_quotes: int = 0
+    book_priced: int = 0
+    book_skipped: list[str] = field(default_factory=list)
+    book: list[RoiGroup] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -254,6 +302,8 @@ class LegSpec:
     direction: str
     conditional_probability: float
     play_probability: float
+    price: float | None = None
+    bookmaker: str | None = None
 
 
 @dataclass(frozen=True)
@@ -261,6 +311,9 @@ class LegOption:
     stat: str
     line: float
     over_probability: float
+    over_price: float | None = None
+    under_price: float | None = None
+    bookmaker: str | None = None
 
 
 @dataclass(frozen=True)
@@ -278,7 +331,18 @@ class SlatePool:
     by_game: dict[int, list[int]]
 
 
-def _slate_pool(context: SlateContext, stats: Sequence[str]) -> SlatePool:
+def _slate_pool(
+    context: SlateContext,
+    stats: Sequence[str],
+    board: BookBoard | None = None,
+) -> SlatePool:
+    """Candidate legs for one slate.
+
+    With ``board`` the pool is restricted to player-markets the books actually
+    priced, so a book-line replay never mixes synthesized lines into the
+    market comparison. Without it every player gets a half-point line around
+    the model projection, which is the serving default.
+    """
     players: dict[int, PlayerOption] = {}
     by_game: dict[int, list[int]] = defaultdict(list)
     for player_id, index in context.player_rows.items():
@@ -289,6 +353,23 @@ def _slate_pool(context: SlateContext, stats: Sequence[str]) -> SlatePool:
         options: dict[str, LegOption] = {}
         for stat in stats:
             projection = float(context.predictions[stat][index])
+            if board is not None:
+                quote = board.quotes.get((int(player_id), stat))
+                if quote is None:
+                    continue
+                options[stat] = LegOption(
+                    stat=stat,
+                    line=quote.line,
+                    over_probability=float(
+                        context.artifact.over_probability(
+                            stat, projection, quote.line, minutes
+                        )
+                    ),
+                    over_price=quote.over_price,
+                    under_price=quote.under_price,
+                    bookmaker=quote.sportsbook,
+                )
+                continue
             line = default_prop_line(projection)
             options[stat] = LegOption(
                 stat=stat,
@@ -297,6 +378,8 @@ def _slate_pool(context: SlateContext, stats: Sequence[str]) -> SlatePool:
                     context.artifact.over_probability(stat, projection, line, minutes)
                 ),
             )
+        if not options:
+            continue
         game_db_id = int(row["game_id"])
         players[int(player_id)] = PlayerOption(
             player_id=int(player_id),
@@ -321,6 +404,8 @@ def _make_leg(player: PlayerOption, stat: str, rng: np.random.Generator) -> LegS
             option.over_probability if over else 1.0 - option.over_probability
         ),
         play_probability=player.play_probability,
+        price=option.over_price if over else option.under_price,
+        bookmaker=option.bookmaker,
     )
 
 
@@ -550,15 +635,39 @@ def run_backtest(session: Session, config: BacktestConfig | None = None) -> Back
     dates, season = _resolve_window(session, config)
     artifact = get_player_artifact()
     samples: list[Sample] = []
+    value_bets: list[ValueBet] = []
     game_count = 0
     sampled_dates: set[date] = set()
     skipped_games: list[str] = []
+    bookmakers: set[str] = set()
+    book_skipped: list[str] = []
+    book_slates = 0
+    book_quotes = 0
+    book_priced = 0
 
     for target in dates:
         context = load_slate_context(
             session, target, status="final", use_cache=False
         )
-        pool = _slate_pool(context, config.stats)
+        board: BookBoard | None = None
+        if config.use_book_lines:
+            # The archive stores a date, not a tip-off time, so accept every
+            # quote captured through the morning after the game. Books stop
+            # quoting once a game starts, so this is a generous pre-game
+            # window rather than a deliberate look-ahead.
+            cutoff = datetime.combine(
+                target + timedelta(days=1), time(12, 0), tzinfo=UTC
+            )
+            board = load_book_board(
+                session,
+                context.games_by_id,
+                slate_projections(context),
+                before=cutoff,
+            )
+            if board.bookmaker is None:
+                book_skipped.append(target.isoformat())
+                continue
+        pool = _slate_pool(context, config.stats, board)
         if not pool.players:
             continue
         game_ids = set(pool.by_game)
@@ -592,6 +701,12 @@ def run_backtest(session: Session, config: BacktestConfig | None = None) -> Back
             if not pool.players:
                 continue
         game_count += len(pool.by_game)
+        if board is not None and board.bookmaker is not None:
+            book_slates += 1
+            bookmakers.add(board.bookmaker)
+            book_quotes += sum(
+                len(player.legs) for player in pool.players.values()
+            )
         actuals = load_actuals(session, list(pool.by_game))
         means = {
             player_id: {
@@ -629,18 +744,22 @@ def run_backtest(session: Session, config: BacktestConfig | None = None) -> Back
                     if legs is None:
                         continue
                     settled = _settle(legs, simulation, actuals, hit_cache)
-                    samples.append(
-                        Sample(
-                            date=target,
-                            composition=composition,
-                            legs=legs,
-                            joint_conditional=settled.joint_conditional,
-                            joint_availability=settled.joint_availability,
-                            realized_conditional=settled.realized_conditional,
-                            realized_availability=settled.realized_availability,
-                            leg_hits=settled.leg_hits,
-                        )
+                    sample = Sample(
+                        date=target,
+                        composition=composition,
+                        legs=legs,
+                        joint_conditional=settled.joint_conditional,
+                        joint_availability=settled.joint_availability,
+                        realized_conditional=settled.realized_conditional,
+                        realized_availability=settled.realized_availability,
+                        leg_hits=settled.leg_hits,
                     )
+                    samples.append(sample)
+                    if all(leg.price is not None for leg in legs):
+                        book_priced += 1
+                        bet = _value_bet(sample, config.min_edge)
+                        if bet is not None:
+                            value_bets.append(bet)
         if len(samples) > sample_count_before:
             sampled_dates.add(target)
 
@@ -653,6 +772,12 @@ def run_backtest(session: Session, config: BacktestConfig | None = None) -> Back
         "availability": _leg_groups(samples, availability=True),
     }
     if not samples:
+        if config.use_book_lines and book_skipped:
+            raise ValueError(
+                "no parlay samples were generated with book lines; "
+                f"{len(book_skipped)} completed slates had no stored quotes "
+                "(run scripts.sync_odds first or widen the window)"
+            )
         raise ValueError(
             "no parlay samples were generated; check the window, leg counts, "
             "and that the slates have box scores"
@@ -671,6 +796,8 @@ def run_backtest(session: Session, config: BacktestConfig | None = None) -> Back
             "draws": config.draws,
             "seed": config.seed,
             "stats": list(config.stats),
+            "book_lines": config.use_book_lines,
+            "min_edge": config.min_edge,
         },
         dates=len(sampled_dates),
         games=game_count,
@@ -678,6 +805,12 @@ def run_backtest(session: Session, config: BacktestConfig | None = None) -> Back
         joint=joint,
         legs=legs,
         skipped_games=skipped_games,
+        bookmakers=sorted(bookmakers),
+        book_slates=book_slates,
+        book_quotes=book_quotes,
+        book_priced=book_priced,
+        book_skipped=book_skipped,
+        book=_book_groups(value_bets),
     )
 
 
@@ -812,6 +945,112 @@ def _leg_groups(samples: Sequence[Sample], *, availability: bool) -> list[Metric
     return [group for group in groups if group is not None]
 
 
+# -- book-line value bets ---------------------------------------------------
+
+
+def _value_bet(sample: Sample, min_edge: float) -> ValueBet | None:
+    """Turn one replay sample into a flat 1-unit bet when the price is generous.
+
+    The model probability is the availability-overlay joint: a DNP settles the
+    parlay as a loss. That is stricter than a sportsbook, which voids a DNP leg
+    and reprices the rest, so a positive ROI here is a conservative result.
+    """
+    prices = [leg.price for leg in sample.legs]
+    if any(price is None for price in prices):
+        return None
+    price = float(np.prod([float(price) for price in prices], dtype=float))
+    if not math.isfinite(price) or price <= 1.0:
+        return None
+    implied = 1.0 / price
+    edge = sample.joint_availability - implied
+    if edge < min_edge:
+        return None
+    return ValueBet(
+        date=sample.date,
+        composition=sample.composition,
+        legs=len(sample.legs),
+        bookmaker=next(
+            (leg.bookmaker for leg in sample.legs if leg.bookmaker), ""
+        ),
+        price=price,
+        model_probability=sample.joint_availability,
+        implied_probability=implied,
+        edge=edge,
+        won=sample.realized_availability,
+        dnp=any(hit is None for hit in sample.leg_hits),
+    )
+
+
+def _roi_group(
+    scope: str, keys: dict[str, str | int], bets: Sequence[ValueBet]
+) -> RoiGroup | None:
+    if not bets:
+        return None
+    n = len(bets)
+    wins = sum(1 for bet in bets if bet.won)
+    dnps = sum(1 for bet in bets if bet.dnp)
+    played = n - dnps
+    pnl = [
+        (bet.price - 1.0) if bet.won else -1.0
+        for bet in bets
+    ]
+    return RoiGroup(
+        scope=scope,
+        keys=keys,
+        n=n,
+        wins=wins,
+        dnps=dnps,
+        played=played,
+        hit_rate=(wins / played) if played else float("nan"),
+        mean_model=float(np.mean([bet.model_probability for bet in bets])),
+        mean_implied=float(np.mean([bet.implied_probability for bet in bets])),
+        mean_edge=float(np.mean([bet.edge for bet in bets])),
+        roi=float(np.mean(pnl)),
+        calibration=calibration_metrics(
+            [bet.model_probability for bet in bets],
+            [bet.won for bet in bets],
+            edges=_JOINT_BIN_EDGES,
+        ),
+    )
+
+
+def _book_groups(bets: Sequence[ValueBet]) -> list[RoiGroup]:
+    if not bets:
+        return []
+    groups: list[RoiGroup | None] = [_roi_group("overall", {}, bets)]
+
+    by_legs: dict[int, list[ValueBet]] = defaultdict(list)
+    by_composition: dict[str, list[ValueBet]] = defaultdict(list)
+    by_book: dict[str, list[ValueBet]] = defaultdict(list)
+    for bet in bets:
+        by_legs[bet.legs].append(bet)
+        by_composition[bet.composition].append(bet)
+        by_book[bet.bookmaker or "-"].append(bet)
+
+    for leg_count, subset in sorted(by_legs.items()):
+        groups.append(_roi_group("leg_count", {"legs": leg_count}, subset))
+    for composition, subset in sorted(by_composition.items()):
+        groups.append(
+            _roi_group("composition", {"composition": composition}, subset)
+        )
+    if len(by_book) > 1:
+        for bookmaker, subset in sorted(by_book.items()):
+            groups.append(_roi_group("bookmaker", {"book": bookmaker}, subset))
+    for lower, upper in _ROI_EDGE_BANDS:
+        subset = [
+            bet
+            for bet in bets
+            if bet.edge >= lower and bet.edge < upper
+        ]
+        if not subset:
+            continue
+        label = (
+            f"{lower:.2f}+" if math.isinf(upper) else f"{lower:.2f}-{upper:.2f}"
+        )
+        groups.append(_roi_group("edge", {"edge": label}, subset))
+    return [group for group in groups if group is not None]
+
+
 # -- rendering --------------------------------------------------------------
 
 
@@ -821,7 +1060,7 @@ def _fmt(value: float | None, digits: int = 4) -> str:
     return f"{value:.{digits}f}"
 
 
-def _group_label(group: MetricsGroup) -> str:
+def _group_label(group: MetricsGroup | RoiGroup) -> str:
     if not group.keys:
         return "overall"
     return " | ".join(f"{key}={value}" for key, value in group.keys.items())
@@ -857,9 +1096,43 @@ def _table(groups: Sequence[MetricsGroup], *, title: str) -> list[str]:
     return lines
 
 
+def _roi_table(groups: Sequence[RoiGroup]) -> list[str]:
+    lines = [
+        "| Group | Bets | Won | DNP | Hit (played) | Mean model | Mean implied "
+        "| Mean edge | ROI | Brier | BSS |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for group in groups:
+        metrics = group.calibration
+        lines.append(
+            "| "
+            + " | ".join(
+                [
+                    _group_label(group),
+                    str(group.n),
+                    str(group.wins),
+                    str(group.dnps),
+                    _fmt(group.hit_rate, 3),
+                    _fmt(group.mean_model, 3),
+                    _fmt(group.mean_implied, 3),
+                    _fmt(group.mean_edge, 3),
+                    f"{group.roi * 100:+.1f}%",
+                    _fmt(metrics.brier),
+                    _fmt(metrics.brier_skill, 3),
+                ]
+            )
+            + " |"
+        )
+    lines.append("")
+    return lines
+
+
 def render_markdown(report: BacktestReport) -> str:
     """Compact human-readable report with the tables that matter most."""
     window = report.window
+    line_source = (
+        "sportsbook quotes" if report.config.get("book_lines") else "model half-point grid"
+    )
     lines = [
         "# Parlay calibration backtest",
         "",
@@ -868,6 +1141,7 @@ def render_markdown(report: BacktestReport) -> str:
         f"(season {window['season']})",
         f"- Slates: {report.dates} | games: {report.games} | samples: {report.samples}",
         f"- Draws per slate: {report.config['draws']} | seed: {report.config['seed']}",
+        f"- Lines: {line_source}",
     ]
     if report.skipped_games:
         lines.append(
@@ -910,6 +1184,41 @@ def render_markdown(report: BacktestReport) -> str:
         [group for group in report.legs["conditional"] if group.scope == "stat"],
         title="Legs - conditional on the player appearing",
     )
+
+    if report.config.get("book_lines"):
+        lines += [
+            "## Book lines",
+            "",
+            f"- Slates with a book board: {report.book_slates} | "
+            f"player-market quotes: {report.book_quotes} | "
+            f"priced parlays: {report.book_priced}",
+        ]
+        if report.bookmakers:
+            lines.append(f"- Books: {', '.join(report.bookmakers)}")
+        if report.book_skipped:
+            shown = ", ".join(report.book_skipped[:8])
+            extra = len(report.book_skipped) - 8
+            if extra > 0:
+                shown += f", … and {extra} more"
+            lines.append(f"- Slates skipped without lines: {shown}")
+        lines += [
+            "",
+            "Every sampled parlay whose legs all matched one book's quotes was "
+            "priced as the product of the leg prices. A flat 1-unit bet is placed "
+            "when the availability-overlay probability exceeds the implied "
+            f"probability by at least {report.config['min_edge']:.2f}. A DNP leg "
+            "settles the bet as a loss, which is stricter than a book voiding the "
+            "leg.",
+            "",
+        ]
+        if report.book:
+            lines += _roi_table(report.book)
+        else:
+            lines += [
+                "No parlay cleared the edge threshold, so there is no ROI to "
+                "report.",
+                "",
+            ]
 
     overall = next(
         (

@@ -111,15 +111,20 @@ export function ParlaySlip({
   const showLoading = mutation.isPending && attemptKey === currentKey;
   const oddsValue = parseDecimalOdds(odds);
   const joint = pricedResult?.joint_probability ?? null;
+  const marketOdds =
+    pricedResult?.book_odds_source === "market" ? pricedResult.book_odds : null;
+  // A typed price wins; otherwise use the combined price of the matched book
+  // lines that the backend just returned.
+  const effectiveOdds = oddsValue ?? marketOdds;
   const fairOdds =
     joint != null && joint > 0
       ? pricedResult?.fair_decimal_odds ?? 1 / joint
       : null;
   const expectedValue =
-    joint != null && oddsValue != null ? joint * oddsValue - 1 : null;
+    joint != null && effectiveOdds != null ? joint * effectiveOdds - 1 : null;
   const kelly =
-    expectedValue != null && oddsValue != null
-      ? Math.max(0, expectedValue / (oddsValue - 1))
+    expectedValue != null && effectiveOdds != null
+      ? Math.max(0, expectedValue / (effectiveOdds - 1))
       : null;
   const resultIsStale =
     result != null && pricedKey !== currentKey && legs.length > 0;
@@ -210,6 +215,15 @@ export function ParlaySlip({
                     (a, b) => a - b
                   )
                 : [leg.line];
+              const bookPrice =
+                market &&
+                market.line_source === "book" &&
+                market.book_line != null &&
+                Math.abs(leg.line - market.book_line) < 1e-9
+                  ? leg.direction === "over"
+                    ? market.book_over_price
+                    : market.book_under_price
+                  : null;
 
               return (
                 <li
@@ -295,6 +309,11 @@ export function ParlaySlip({
 
                     <span className="ml-auto text-[10.5px] font-semibold tabular-nums text-ink">
                       {probability != null ? formatPercent(probability) : "—"}
+                      {bookPrice != null && (
+                        <span className="ml-1 font-medium text-muted">
+                          @{bookPrice.toFixed(2)}
+                        </span>
+                      )}
                     </span>
                   </div>
                 </li>
@@ -365,12 +384,18 @@ export function ParlaySlip({
               </span>
             )}
           </div>
+          {pricedResult?.book_odds_source === "market" && marketOdds != null && (
+            <p className="mt-1 text-[9.5px] leading-4 text-muted">
+              Matched book: {formatOdds(marketOdds)} at{" "}
+              {pricedResult.bookmaker ?? "one sportsbook"}.
+            </p>
+          )}
           <p
             id="parlay-book-odds-hint"
             className="mt-1 text-[9.5px] leading-4 text-muted"
           >
             {odds === "" || oddsValue != null
-              ? "Optional. Used only for EV and Kelly; probabilities come from the model."
+              ? "Optional. Leave blank to use the combined price of the matched book lines; probabilities stay model-derived."
               : "Enter decimal odds above 1.00."}
           </p>
 

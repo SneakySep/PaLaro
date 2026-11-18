@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import settings
 from app.models import Game, PlayerGameStat
+from app.services.odds import BookBoard, BookQuote, load_book_board
 from app.services.player_directory import resolve_names
 from data_pipeline.features.player_build import (
     PlayerDataset,
@@ -68,6 +69,14 @@ class PropMarket(BaseModel):
     over_probability_with_availability: float | None = None
     under_probability_with_availability: float | None = None
     lines: list[PropLine]
+    # Set when a sportsbook line is available. ``line`` then equals
+    # ``book_line`` and the probabilities are the model's price at that line.
+    line_source: str = "model"
+    book_line: float | None = None
+    book_over_price: float | None = None
+    book_under_price: float | None = None
+    bookmaker: str | None = None
+    book_updated_at: str | None = None
 
 
 class PlayerProps(BaseModel):
@@ -392,9 +401,15 @@ def default_prop_line(projection: float) -> float:
     return max(0.5, math.floor(projection) + 0.5)
 
 
-def _line_grid(projection: float) -> tuple[list[float], float]:
-    """Five consecutive half-point lines with the projection's line in grid."""
-    center = default_prop_line(projection)
+def _line_grid(
+    projection: float, anchor: float | None = None
+) -> tuple[list[float], float]:
+    """Five consecutive half-point lines with the center in the grid.
+
+    When a sportsbook line exists it becomes the center, so the board's primary
+    line and the simulated alternative lines stay anchored to the real market.
+    """
+    center = float(anchor) if anchor is not None else default_prop_line(projection)
     start = max(0.5, center - 2.0)
     lines = [start + offset for offset in range(5)]
     return lines, center
@@ -406,8 +421,11 @@ def _market(
     projection: float,
     trailing_minutes: float,
     play_probability: float,
+    book: BookQuote | None = None,
 ) -> PropMarket:
-    lines, default_line = _line_grid(projection)
+    lines, default_line = _line_grid(
+        projection, anchor=book.line if book is not None else None
+    )
     prices: list[PropLine] = []
     for line in lines:
         over = artifact.over_probability(
@@ -437,11 +455,22 @@ def _market(
         over_probability_with_availability=_round(play * default_over),
         under_probability_with_availability=_round(play * (1.0 - default_over)),
         lines=prices,
+        line_source="book" if book is not None else "model",
+        book_line=book.line if book is not None else None,
+        book_over_price=book.over_price if book is not None else None,
+        book_under_price=book.under_price if book is not None else None,
+        bookmaker=book.sportsbook if book is not None else None,
+        book_updated_at=(
+            book.captured_at.isoformat() if book is not None else None
+        ),
     )
 
 
 def _player_props(
-    context: SlateContext, index: int, names: dict[int, str]
+    context: SlateContext,
+    index: int,
+    names: dict[int, str],
+    book_quotes: dict[str, BookQuote] | None = None,
 ) -> PlayerProps:
     row = context.features.iloc[index]
     game = context.games_by_id[int(row["game_id"])]
@@ -450,6 +479,7 @@ def _player_props(
     player_id = int(row["player_id"])
     trailing = float(row["min_avg_10"]) if pd.notna(row["min_avg_10"]) else float("nan")
     play_probability = float(context.predictions["availability"][index])
+    book_quotes = book_quotes or {}
 
     markets = {
         stat: _market(
@@ -458,6 +488,7 @@ def _player_props(
             float(context.predictions[stat][index]),
             trailing,
             play_probability,
+            book=book_quotes.get(stat),
         )
         for stat in PROP_STATS
     }
@@ -473,7 +504,18 @@ def _player_props(
     )
 
 
-def render_slate(context: SlateContext) -> PropsSlate:
+def slate_projections(context: SlateContext) -> dict[tuple[int, str], float]:
+    """Player/stat projection map, keyed for book-line selection."""
+    return {
+        (int(player_id), stat): float(context.predictions[stat][index])
+        for player_id, index in context.player_rows.items()
+        for stat in PROP_STATS
+    }
+
+
+def render_slate(
+    context: SlateContext, book_board: BookBoard | None = None
+) -> PropsSlate:
     """Turn a slate context into the API response."""
     if context.features.empty:
         players_by_game: dict[int, list[int]] = {}
@@ -488,11 +530,22 @@ def render_slate(context: SlateContext) -> PropsSlate:
         for index, row in context.features.iterrows():
             players_by_game.setdefault(int(row["game_id"]), []).append(int(index))
 
+    quotes_by_player: dict[int, dict[str, BookQuote]] = {}
+    if book_board is not None:
+        for (player_id, stat), quote in book_board.quotes.items():
+            quotes_by_player.setdefault(player_id, {})[stat] = quote
+
     games: list[GameProps] = []
     for game in context.games:
         indexes = players_by_game.get(game.db_id, [])
         players = [
-            _player_props(context, index, names) for index in indexes
+            _player_props(
+                context,
+                index,
+                names,
+                quotes_by_player.get(int(context.features.iloc[index]["player_id"])),
+            )
+            for index in indexes
         ]
         players.sort(
             key=lambda player: (-player.projected_minutes, player.name)
@@ -519,7 +572,13 @@ def render_slate(context: SlateContext) -> PropsSlate:
 
 def build_slate(session: Session, target: date | None = None) -> PropsSlate:
     """Projection card for a date (defaults to the next scheduled slate)."""
-    return render_slate(load_slate_context(session, target))
+    context = load_slate_context(session, target)
+    board = load_book_board(
+        session,
+        context.games_by_id,
+        slate_projections(context),
+    )
+    return render_slate(context, board)
 
 
 def player_market_lines(context: SlateContext, player_id: int) -> dict[str, float]:

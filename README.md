@@ -263,6 +263,75 @@ in an earlier fixture. It now uses the team as of the fixture date and, once a
 season has started, requires an appearance in the current season so departed
 players are not listed.
 
+### Sportsbook lines
+
+The board can price against real sportsbook lines instead of synthesized
+half-points. `prop_lines` stores one immutable snapshot per quote, so a moved
+line or price becomes a new row rather than overwriting history. Rows are
+loaded through one coherent bookmaker per slate (a configured preference, else
+the most recently updated book), and the freshest snapshot wins before the line
+nearest the model projection is chosen. That line becomes the market's primary
+`line`; probabilities stay model-derived at that exact number.
+
+Two ingestion paths share the same matching/persistence job:
+
+```powershell
+cd backend
+
+# The Odds API. Set ODDS_API_KEY in backend/.env first.
+python -m scripts.sync_odds --days 2
+python -m scripts.sync_odds --date 2026-11-17 --max-events 8
+
+# Offline/demo path: no key and no quota.
+python -m scripts.sync_odds --csv data/odds/sample_tor_nyk_2026-11-17.csv
+```
+
+The Odds API bulk `/odds` endpoint does not include player props, so the sync
+lists events (free) and requests the five prop markets per event. Each event
+request costs `markets × regions` credits — 5 credits with the default one US
+region — and the `--max-events` guard stops a run before it drains the quota.
+The client reports remaining credits after each run. Without a key, use the CSV
+importer; the committed sample is a working starting point.
+
+CSV format (extra columns are ignored):
+
+```csv
+date,home_team,away_team,player,player_id,stat,line,over_price,under_price,sportsbook,captured_at
+2026-11-17,TOR,NYK,Jalen Brunson,1628973,points,26.5,1.87,1.95,DraftKings,2026-11-17T17:00:00Z
+```
+
+`home_team`/`away_team` accept a full name or abbreviation, `stat` accepts
+`points`, `rebounds`, `assists`, `fg3_made`, `pra`, or The Odds API market key,
+and `player_id` is optional (name matching fills it in). An id is a hint rather
+than a blind override: the sync validates it against the player directory and
+the archive's most recent team, then falls back to name matching inside the
+event's two teams. A quote whose name and team do not agree is reported as
+unmatched instead of being attached to the wrong game. Lines must be positive
+half-points: whole and quarter lines can push, and the simulation does not model
+refunds. Prices are decimal odds above 1.00. Omitting `captured_at` stamps the
+whole file with one import time, which keeps a batch in a single snapshot.
+`data/odds/sample_finals_2026-11-16.csv` is an illustrative historical slate for
+exercising the book replay; it is not a record of actual closing lines.
+
+`POST /api/v1/parlay` reports a `book_price` per matched leg and combines them
+into `book_odds` when every leg matched the same book; a typed `book_odds`
+still overrides the market price. `GET /api/v1/props` exposes `line_source`
+(`book` or `model`), `book_line`, `book_over_price`, `book_under_price`,
+`bookmaker`, and `book_updated_at` per market.
+
+To measure the market rather than the model's own lines, replay stored quotes:
+
+```powershell
+python -m scripts.backtest_parlay --season 2026 --book-lines --min-edge 0.02
+```
+
+The book replay restricts legs to player-markets a book actually priced and
+reports flat 1-unit ROI for every parlay whose availability-overlay probability
+beats the combined implied probability by at least `--min-edge`. A DNP leg is
+settled as a loss, which is stricter than a book voiding the leg and repricing,
+so a positive ROI here is a conservative result. Slates without stored lines are
+listed in the report instead of being silently skipped.
+
 ## API
 
 | Method | Endpoint | Description |
@@ -296,7 +365,10 @@ combined `book_odds`, and `draws` (2,000–100,000). Same-player legs are drawn
 from a Gaussian copula fitted to out-of-sample residuals, so `pra` stays exactly
 `points + rebounds + assists`; legs on different players are treated as
 independent. The response includes `joint_probability`, `fair_decimal_odds`,
-`expected_value`, `kelly_fraction`, and per-leg probabilities.
+`expected_value`, `kelly_fraction`, per-leg probabilities, and — when stored
+lines match — per-leg `book_price`, combined `book_odds` (source `market`), and
+`bookmaker`. A supplied `book_odds` is echoed with source `manual` and takes
+precedence over the market product.
 
 Makefile shortcuts: `make db-up`, `make backend-run`, `make frontend-run`, and
 `make setup`.
@@ -313,7 +385,8 @@ Makefile shortcuts: `make db-up`, `make backend-run`, `make frontend-run`, and
 8. Walk-forward validation ✅
 9. Wide dashboard, team profiles/directory, and official logos ✅
 10. Player props + parlay builder ✅
-11. Live data providers + user accounts
+11. Real sportsbook prop lines + market-odds parlay pricing ✅
+12. Injury/rest feeds + user accounts
 
 ## Prerequisites
 

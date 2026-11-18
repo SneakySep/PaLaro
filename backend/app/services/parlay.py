@@ -17,11 +17,13 @@ import numpy as np
 import pandas as pd
 from pydantic import BaseModel, Field, field_validator
 
+from app.services.odds import BookBoard, load_book_board
 from app.services.player_directory import resolve_names
 from app.services.player_predictor import (
     SlateContext,
     SlateNotFoundError,
     load_slate_context,
+    slate_projections,
 )
 from data_pipeline.features.player_schemas import PROP_STAT_LABELS, PROP_STATS
 
@@ -97,6 +99,8 @@ class ParlayLegOut(BaseModel):
     probability: float
     conditional_probability: float
     play_probability: float
+    book_price: float | None = None
+    bookmaker: str | None = None
 
 
 class ParlayResponse(BaseModel):
@@ -108,6 +112,8 @@ class ParlayResponse(BaseModel):
     joint_probability: float
     fair_decimal_odds: float | None
     book_odds: float | None
+    book_odds_source: str | None = None
+    bookmaker: str | None = None
     expected_value: float | None
     kelly_fraction: float | None
     legs: list[ParlayLegOut]
@@ -142,15 +148,26 @@ def price_parlay(session, request: ParlayRequest) -> ParlayResponse:
         context = load_slate_context(session, request.date)
     except SlateNotFoundError as exc:
         raise ParlayValidationError(str(exc)) from exc
-    return price_context(context, request)
+    board = load_book_board(
+        session,
+        context.games_by_id,
+        slate_projections(context),
+    )
+    return price_context(context, request, board)
 
 
-def price_context(context: SlateContext, request: ParlayRequest) -> ParlayResponse:
+def price_context(
+    context: SlateContext,
+    request: ParlayRequest,
+    book_board: BookBoard | None = None,
+) -> ParlayResponse:
     """Simulate the requested legs against an existing slate snapshot.
 
     Split out from :func:`price_parlay` so historical replays can build a
     point-in-time ``SlateContext`` and price it through exactly the same
-    arithmetic the live endpoint uses.
+    arithmetic the live endpoint uses. ``book_board`` is optional: when the
+    requested line matches a stored shot, its price supplies the EV input and
+    the leg reports the book price that produced it.
     """
     seen: set[tuple[int, str]] = set()
     for leg in request.legs:
@@ -198,6 +215,8 @@ def price_context(context: SlateContext, request: ParlayRequest) -> ParlayRespon
 
     legs_out: list[ParlayLegOut] = []
     outcomes: list[np.ndarray] = []
+    book_prices: list[float] = []
+    bookmaker: str | None = None
     for leg in request.legs:
         index, _, name, team, opponent = rows[int(leg.player_id)]
         projection = float(context.predictions[leg.stat][index])
@@ -215,6 +234,14 @@ def price_context(context: SlateContext, request: ParlayRequest) -> ParlayRespon
             if request.include_availability
             else conditional
         )
+
+        book_price = None
+        if book_board is not None:
+            quote = book_board.quote(int(leg.player_id), leg.stat, leg.line)
+            if quote is not None:
+                book_price = quote.price(leg.direction)
+                book_prices.append(book_price)
+                bookmaker = quote.sportsbook
 
         simulated = simulation[int(leg.player_id)][leg.stat]
         outcomes.append(
@@ -236,6 +263,8 @@ def price_context(context: SlateContext, request: ParlayRequest) -> ParlayRespon
                 probability=float(round(probability, 4)),
                 conditional_probability=float(round(conditional, 4)),
                 play_probability=float(round(play_probability, 3)),
+                book_price=book_price,
+                bookmaker=quote.sportsbook if book_price is not None else None,
             )
         )
 
@@ -251,13 +280,28 @@ def price_context(context: SlateContext, request: ParlayRequest) -> ParlayRespon
     )
     joint = joint_conditional * availability_factor
     fair_odds = (1.0 / joint) if joint > 0 else None
+
+    # A manual price always wins. Otherwise, if every leg matched a stored line
+    # at the same bookmaker, the combined market price is the product of the
+    # leg prices and can be used for EV/Kelly directly.
+    market_odds = (
+        float(np.prod(book_prices, dtype=float))
+        if len(book_prices) == len(legs_out) and legs_out
+        else None
+    )
+    resolved_odds = request.book_odds if request.book_odds is not None else market_odds
+    if request.book_odds is not None:
+        odds_source = "manual"
+    elif market_odds is not None:
+        odds_source = "market"
+    else:
+        odds_source = None
+
     expected_value = None
     kelly = None
-    if request.book_odds is not None:
-        expected_value = joint * request.book_odds - 1.0
-        kelly = max(
-            0.0, (joint * request.book_odds - 1.0) / (request.book_odds - 1.0)
-        )
+    if resolved_odds is not None:
+        expected_value = joint * resolved_odds - 1.0
+        kelly = max(0.0, (joint * resolved_odds - 1.0) / (resolved_odds - 1.0))
 
     return ParlayResponse(
         date=context.target.isoformat(),
@@ -269,7 +313,11 @@ def price_context(context: SlateContext, request: ParlayRequest) -> ParlayRespon
         fair_decimal_odds=(
             float(round(fair_odds, 3)) if fair_odds is not None else None
         ),
-        book_odds=request.book_odds,
+        book_odds=(
+            float(round(resolved_odds, 3)) if resolved_odds is not None else None
+        ),
+        book_odds_source=odds_source,
+        bookmaker=bookmaker if odds_source == "market" else None,
         expected_value=(
             float(round(expected_value, 4)) if expected_value is not None else None
         ),

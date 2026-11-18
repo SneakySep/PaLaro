@@ -203,6 +203,15 @@ function MarketCell({
   const probability = includeAvailability
     ? conditional * player.play_probability
     : conditional;
+  const onBookLine =
+    market.line_source === "book" &&
+    market.book_line != null &&
+    Math.abs(line - market.book_line) < 1e-9;
+  const bookPrice = onBookLine
+    ? direction === "over"
+      ? market.book_over_price
+      : market.book_under_price
+    : null;
   const disabled = limitReached && !activeLeg;
 
   return (
@@ -211,8 +220,8 @@ function MarketCell({
       onClick={() => onToggle(player, stat)}
       disabled={disabled}
       aria-pressed={Boolean(activeLeg)}
-      aria-label={`${player.name} ${market.label} ${direction} ${line}, ${formatPercent(probability, 0)}${includeAvailability ? " with DNP counted as a loss" : ""}`}
-      title={`${market.label} projection ${market.projection.toFixed(1)} · ${direction} ${line} · ${formatPercent(probability, 1)}${disabled ? " · parlay is full" : ""}`}
+      aria-label={`${player.name} ${market.label} ${direction} ${line}, ${formatPercent(probability, 0)}${bookPrice != null ? ` at ${market.bookmaker} ${bookPrice.toFixed(2)}` : ""}${includeAvailability ? " with DNP counted as a loss" : ""}`}
+      title={`${market.label} projection ${market.projection.toFixed(1)} · ${direction} ${line} · ${formatPercent(probability, 1)}${bookPrice != null ? ` · ${market.bookmaker} ${bookPrice.toFixed(2)}` : ""}${disabled ? " · parlay is full" : ""}`}
       className={`flex min-h-[58px] flex-col rounded-[9px] border px-1.5 py-1.5 text-left transition-colors ${
         activeLeg
           ? "border-signal bg-signal-soft"
@@ -223,12 +232,19 @@ function MarketCell({
         <span className="text-[9px] font-semibold uppercase tracking-[0.1em] text-muted">
           {STAT_SHORT[stat]}
         </span>
-        {activeLeg && (
-          <span
-            className="h-1.5 w-1.5 shrink-0 rounded-full bg-signal"
-            aria-hidden="true"
-          />
-        )}
+        <span className="flex items-center gap-1">
+          {bookPrice != null && (
+            <span className="text-[8.5px] font-semibold tabular-nums text-muted">
+              {bookPrice.toFixed(2)}
+            </span>
+          )}
+          {activeLeg && (
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-signal"
+              aria-hidden="true"
+            />
+          )}
+        </span>
       </span>
       <span className="mt-0.5 font-display text-[18px] font-semibold leading-none tracking-[-0.01em] tabular-nums text-ink">
         {market.projection.toFixed(1)}
@@ -356,6 +372,15 @@ function ProjectionBoard({
   const awayPlayers = game.players.filter((player) => !player.is_home);
   const homePlayers = game.players.filter((player) => player.is_home);
   const { weekday, monthDay } = formatSlateDate(slateDate);
+  const bookmakers = [
+    ...new Set(
+      game.players.flatMap((player) =>
+        Object.values(player.markets)
+          .map((market) => market.bookmaker)
+          .filter((book): book is string => Boolean(book))
+      )
+    ),
+  ];
 
   return (
     <div className="panel overflow-hidden">
@@ -379,6 +404,9 @@ function ProjectionBoard({
             {includeAvailability
               ? "DNP counts as a loss"
               : "conditional on playing"}
+            {bookmakers.length > 0
+              ? ` · ${bookmakers.join(" / ")} lines`
+              : ""}
           </p>
         </div>
         <span

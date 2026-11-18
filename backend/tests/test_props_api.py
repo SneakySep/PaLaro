@@ -8,15 +8,16 @@ builder, model artifact, and simulation path the production routes use.
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.core.config import settings
 from app.db.session import get_db
 from app.main import create_app
-from app.models import Game, PlayerGameStat, Team
+from app.models import Game, PlayerGameStat, PropLine, Team
 from app.services.player_predictor import clear_player_caches
 from data_pipeline.features.player_schemas import PROP_STATS
 from data_pipeline.training.player_train import train_player_models
@@ -289,6 +290,73 @@ def test_parlay_prices_legs_and_ev(trained_client) -> None:
     poor = _parlay(client, legs, book_odds=1.01).json()
     assert poor["expected_value"] < 0
     assert poor["kelly_fraction"] == 0.0
+
+
+def test_props_and_parlay_use_sportsbook_lines(trained_client, db_session) -> None:
+    client, _ = trained_client
+    game = db_session.execute(
+        select(Game).where(Game.nba_game_id == "S1")
+    ).scalar_one()
+    captured = datetime(2025, 10, 20, 12, 0, tzinfo=UTC)
+    for player_id, stat, line, over, under in (
+        (1, "points", 20.5, 1.87, 1.95),
+        (2, "points", 15.5, 2.10, 1.75),
+    ):
+        db_session.add(
+            PropLine(
+                game_id=game.id,
+                nba_player_id=player_id,
+                player_name=f"Player {player_id}",
+                stat=stat,
+                line=line,
+                over_price=over,
+                under_price=under,
+                sportsbook="DraftKings",
+                captured_at=captured,
+            )
+        )
+    db_session.commit()
+
+    players = {player["player_id"]: player for player in _slate(client)["games"][0]["players"]}
+    market = players[1]["markets"]["points"]
+    assert market["line_source"] == "book"
+    assert market["line"] == 20.5
+    assert market["book_line"] == 20.5
+    assert market["book_over_price"] == 1.87
+    assert market["book_under_price"] == 1.95
+    assert market["bookmaker"] == "DraftKings"
+    assert market["book_updated_at"] is not None
+    # The alternative-line grid is anchored at the real line.
+    assert [line["line"] for line in market["lines"]] == [
+        18.5,
+        19.5,
+        20.5,
+        21.5,
+        22.5,
+    ]
+    # A market the book did not price keeps the synthesized model line.
+    assert players[1]["markets"]["rebounds"]["line_source"] == "model"
+    assert players[1]["markets"]["rebounds"]["book_line"] is None
+
+    legs = [
+        {"player_id": 1, "stat": "points", "line": 20.5, "direction": "over"},
+        {"player_id": 2, "stat": "points", "line": 15.5, "direction": "over"},
+    ]
+    priced = _parlay(client, legs).json()
+    assert priced["book_odds_source"] == "market"
+    assert priced["bookmaker"] == "DraftKings"
+    assert priced["book_odds"] == pytest.approx(3.927)
+    assert priced["legs"][0]["book_price"] == 1.87
+    assert priced["legs"][1]["book_price"] == 2.10
+    assert priced["expected_value"] == pytest.approx(
+        priced["joint_probability"] * 3.927 - 1.0, abs=1e-3
+    )
+
+    # A manual price overrides the product of the leg prices.
+    manual = _parlay(client, legs, book_odds=5.0).json()
+    assert manual["book_odds_source"] == "manual"
+    assert manual["book_odds"] == 5.0
+    assert manual["bookmaker"] is None
 
 
 def test_parlay_availability_overlay_is_dnp_as_loss(trained_client) -> None:

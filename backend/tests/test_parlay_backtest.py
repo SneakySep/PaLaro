@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+import math
+from datetime import UTC, date, datetime, time, timedelta
 
 import numpy as np
 import pytest
+from sqlalchemy import select
 
 from app.core.config import settings
-from app.models import Game, PlayerGameStat, Team
+from app.models import Game, PlayerGameStat, PropLine, Team
 from app.services.parlay import ParlayLeg, ParlayRequest, price_context
 from app.services.player_predictor import (
     clear_player_caches,
@@ -211,6 +213,81 @@ def test_run_backtest_reports_leg_and_joint_calibration(backtest_session) -> Non
     payload = json.dumps(report.to_dict())
     assert report.model_version in payload
     assert "legs" in payload and "joint" in payload
+
+
+def _seed_book_lines(session) -> None:
+    games = (
+        session.execute(
+            select(Game)
+            .where(Game.season == _BACKTEST_SEASON)
+            .order_by(Game.game_date)
+        )
+        .scalars()
+        .all()
+    )
+    lines = (
+        ("points", 15.5),
+        ("rebounds", 5.5),
+        ("assists", 3.5),
+        ("fg3_made", 1.5),
+        ("pra", 24.5),
+    )
+    for game in games:
+        captured = datetime.combine(game.game_date, time(12, 0), tzinfo=UTC)
+        for player_id in range(1, 9):
+            for stat, line in lines:
+                session.add(
+                    PropLine(
+                        game_id=game.id,
+                        nba_player_id=player_id,
+                        player_name=f"Player {player_id}",
+                        stat=stat,
+                        line=line,
+                        over_price=3.0,
+                        under_price=3.0,
+                        sportsbook="Book A",
+                        captured_at=captured,
+                    )
+                )
+    session.commit()
+
+
+def test_run_backtest_measures_book_line_roi(backtest_session) -> None:
+    _seed_book_lines(backtest_session)
+
+    report = run_backtest(
+        backtest_session,
+        BacktestConfig(
+            season=_BACKTEST_SEASON,
+            leg_counts=(2,),
+            samples_per_bucket=3,
+            draws=800,
+            seed=3,
+            use_book_lines=True,
+            min_edge=-1.0,
+        ),
+    )
+
+    assert report.dates == 6
+    assert report.book_slates == 6
+    assert report.book_skipped == []
+    assert report.bookmakers == ["Book A"]
+    assert report.book_quotes == 6 * 8 * 5
+    # Every sampled parlay matched a stored line, and a generous price means
+    # every one clears the edge filter.
+    assert report.book_priced == report.samples
+    overall = next(group for group in report.book if group.scope == "overall")
+    assert overall.n == report.samples
+    assert overall.wins <= overall.n
+    assert overall.dnps <= overall.n
+    assert overall.played == overall.n - overall.dnps
+    assert overall.calibration.n == overall.n
+    assert math.isfinite(overall.roi)
+    # Two 3.00 legs combine to 9.00, i.e. an 11.1% implied probability.
+    assert overall.mean_implied == pytest.approx(1.0 / 9.0)
+
+    payload = json.dumps(report.to_dict())
+    assert "book_priced" in payload
 
 
 def test_price_context_prices_a_historical_slate(backtest_session) -> None:
