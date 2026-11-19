@@ -313,8 +313,8 @@ A live two-game run on 2026-11-18 considered 10 pregame events, requested 4 to
 find 2 with posted props, returned 115 quotes with no unmatched games or
 players, and spent 10 credits. It stored 57 new rows for ORL–PHI while
 confirming 58 unchanged DEN–BOS quotes; the cross-game parlay endpoint then
-priced the returned FanDuel legs at market odds. The verification runs used 35
-credits in total, leaving 465.
+priced the returned FanDuel legs at market odds. Verification and smoke-test
+runs through 2026-11-19 used 55 credits in total, leaving 445.
 
 `--max-events` and `--min-credits` default to `ODDS_SYNC_MAX_EVENTS` and
 `ODDS_SYNC_MIN_CREDITS`. The sync lists events for free, skips in-play games,
@@ -323,19 +323,45 @@ reserve.
 
 #### Windows Task Scheduler
 
-`backend/scripts/run_odds_snapshot.ps1` refreshes the stored schedule seven days
-out, then runs the two-event snapshot and writes both the JSON report and an
-append-only `scheduler.log` under `backend/ml/reports/odds_sync/`. The
-`PaLaro Odds Snapshot` task runs it daily at **22:00 local time**. This machine
-is UTC+8, so that is 9 AM ET during EST and 10 AM ET during EDT — after
-sportsbooks post game-day props. If the machine timezone changes, adjust the
-trigger so it still lands in the US Eastern morning.
+`backend/scripts/run_odds_snapshot.ps1` is the scheduled entry point. It:
+
+1. logs the Windows identity and session ID,
+2. starts the `palaro-db` Docker container when it is stopped and waits for its
+   healthcheck (up to 90 seconds), exiting with code 2 and a clear log line if
+   Docker or Postgres is unavailable,
+3. refreshes the stored schedule seven days out, and
+4. runs the two-event snapshot with the 50-credit reserve.
+
+It writes the JSON report and an append-only `scheduler.log` under
+`backend/ml/reports/odds_sync/`. The `PaLaro Odds Snapshot` task runs daily at
+**22:00 local time** under an **S4U** principal, so it runs whether or not the
+user is logged in and does not store a Windows password. `WakeToRun` wakes the
+PC from sleep and `StartWhenAvailable` catches up after a missed start. A
+successful non-interactive run logs `session 0`; an interactive run logs
+`session 1`.
+
+This machine is UTC+8, so 22:00 local is 9 AM ET during EST and 10 AM ET during
+EDT — after sportsbooks post game-day props. If the machine timezone changes,
+adjust the trigger so it still lands in the US Eastern morning.
+
+S4U cannot start Docker Desktop by itself. The database container uses a
+`restart: unless-stopped` policy, but that only takes effect while Docker
+Desktop is running. After a reboot with no interactive login, start Docker
+Desktop once (or configure it to start at login/boot), otherwise the preflight
+exits with code 2 and the log records `database preflight failed`.
 
 ```powershell
-# Run now, inspect the last result, or pause the schedule
+# Run now, inspect the result, or pause the schedule
 Start-ScheduledTask -TaskName "PaLaro Odds Snapshot"
 Get-ScheduledTaskInfo -TaskName "PaLaro Odds Snapshot"
 Disable-ScheduledTask -TaskName "PaLaro Odds Snapshot"
+
+# Confirm the non-interactive principal and wake behavior
+$t = Get-ScheduledTask -TaskName "PaLaro Odds Snapshot"
+$t.Principal | Format-List UserId,LogonType,RunLevel
+$t.Settings | Format-List WakeToRun,StartWhenAvailable
+Select-String -Path backend\ml\reports\odds_sync\scheduler.log `
+  -Pattern "starting odds snapshot as"
 ```
 
 Running the wrapper manually with a date is useful for a controlled test:
