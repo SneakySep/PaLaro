@@ -29,8 +29,10 @@ import { GameDetailDrawer } from "@/components/GameDetailDrawer";
 import { GameFilters, type GameFilterState } from "@/components/GameFilters";
 import { CommandPalette } from "@/components/CommandPalette";
 import { PropsWorkspace } from "@/components/PropsWorkspace";
+import { AccountMenu } from "@/components/auth/AccountMenu";
 import { TeamBadge } from "@/components/ui/TeamBadge";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { useAuth } from "@/components/auth/AuthProvider";
 
 type Tab = "predictions" | "browse" | "props";
 
@@ -384,8 +386,14 @@ function HomeContent() {
     queryFn: getHealth,
     refetchInterval: 30_000,
   });
+  const { user } = useAuth();
+  const fullArchive = user?.plan.features.archive === "full";
   const teamsQuery = useQuery({ queryKey: ["teams"], queryFn: getTeams });
   const seasonsQuery = useQuery({ queryKey: ["seasons"], queryFn: getSeasons });
+  const seasonOptions = useMemo(() => {
+    const list = seasonsQuery.data ?? [];
+    return fullArchive ? list : list.slice(0, 2);
+  }, [seasonsQuery.data, fullArchive]);
   const metricsQuery = useQuery({
     queryKey: ["model-metrics"],
     queryFn: getModelMetrics,
@@ -507,7 +515,7 @@ function HomeContent() {
           ? `${totalGames.toLocaleString()} games match the current filters.`
           : totalGames != null
             ? `${totalGames.toLocaleString()} games across ${
-                seasonsQuery.data?.length ?? 0
+                seasonOptions.length
               } seasons.`
             : "Every game in the archive.";
 
@@ -548,6 +556,7 @@ function HomeContent() {
               />
               <CommandPalette teams={teamsQuery.data ?? []} />
               <ThemeToggle />
+              <AccountMenu />
             </div>
           </header>
 
@@ -750,7 +759,7 @@ function HomeContent() {
                       value={filters}
                       onChange={setFilters}
                       teams={teamsQuery.data ?? []}
-                      seasons={seasonsQuery.data ?? []}
+                      seasons={seasonOptions}
                       resultCount={totalGames}
                       isFetching={gamesQuery.isFetching}
                     />
@@ -768,8 +777,9 @@ function HomeContent() {
                 {gamesQuery.isError && (
                   <div className="rounded-[16px] border border-red-200/80 bg-red-50/70 p-4 dark:border-red-500/20 dark:bg-red-500/5">
                     <p className="text-[13px] font-medium text-red-800 dark:text-red-300">
-                      We couldn&apos;t load games. Check your connection and try
-                      again.
+                      {gamesQuery.error instanceof ApiError
+                        ? gamesQuery.error.message
+                        : "We couldn't load games. Check your connection and try again."}
                     </p>
                     <button
                       type="button"

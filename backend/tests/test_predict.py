@@ -21,6 +21,13 @@ from app.services.predictor import (
 )
 from data_pipeline.features.build import build_dataset
 from data_pipeline.training.train import train_model
+from tests.conftest import install_test_auth
+
+
+def _client():
+    app = create_app()
+    install_test_auth(app)
+    return TestClient(app)
 
 
 def _add_team(session, nba_id: int, abbr: str) -> int:
@@ -101,7 +108,7 @@ def test_predict_service_returns_sane_probability(trained_artifact) -> None:
 
 
 def test_predict_endpoint_ok(trained_artifact) -> None:
-    client = TestClient(create_app())
+    client = _client()
     r = client.post("/api/v1/predict", json=_request_payload(trained_artifact))
     assert r.status_code == 200
     body = r.json()
@@ -113,7 +120,7 @@ def test_predict_endpoint_ok(trained_artifact) -> None:
 def test_predict_endpoint_missing_feature_400(trained_artifact) -> None:
     dataset = build_dataset(trained_artifact)
     payload = _request_payload(trained_artifact, drop=dataset.feature_columns[0])
-    client = TestClient(create_app())
+    client = _client()
     r = client.post("/api/v1/predict", json=payload)
     assert r.status_code == 400
     assert "missing required feature" in r.json()["detail"]
@@ -122,6 +129,6 @@ def test_predict_endpoint_missing_feature_400(trained_artifact) -> None:
 def test_predict_endpoint_no_artifact_503(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(settings, "model_artifact_path", str(tmp_path / "nope.ubj"))
     payload = {"game_id": "G", "home_team": "A", "away_team": "B", "features": {"x": 1.0}}
-    client = TestClient(create_app())
+    client = _client()
     r = client.post("/api/v1/predict", json=payload)
     assert r.status_code == 503

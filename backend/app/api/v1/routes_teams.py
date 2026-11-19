@@ -5,8 +5,10 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.deps import enforce_archive_scope, get_current_user
 from app.db.session import get_db
 from app.models import Game, Team
+from app.models.auth import User
 
 router = APIRouter()
 
@@ -120,6 +122,7 @@ def team_detail(
         description="Combine every season instead of using the latest one",
     ),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> TeamDetail:
     """Profile for one team: record, splits, streak, and schedule.
 
@@ -127,6 +130,9 @@ def team_detail(
     mixes eras and makes the record misleading. Pass ``all_seasons=true`` for
     the combined view. An explicit ``season`` wins over the default.
     """
+    enforce_archive_scope(
+        db, user, season=season, all_seasons=all_seasons
+    )
     team = db.scalar(select(Team).where(Team.abbr == abbr.upper()))
     if team is None:
         raise HTTPException(status_code=404, detail=f"unknown team '{abbr}'")

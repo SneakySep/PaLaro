@@ -7,8 +7,10 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
+from app.api.deps import enforce_archive_scope, get_current_user
 from app.db.session import get_db
 from app.models import Game, Team
+from app.models.auth import User
 
 router = APIRouter()
 
@@ -43,6 +45,7 @@ def list_games(
     limit: int = Query(default=50, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> list[GameOut]:
     """Return games from the database with optional filters.
 
@@ -52,6 +55,7 @@ def list_games(
     number of matching rows is returned in the ``X-Total-Count`` header so the
     client can build pagination without a second request.
     """
+    enforce_archive_scope(db, user, season=season)
     conditions = []
     if status:
         conditions.append(Game.status == status)

@@ -14,12 +14,24 @@ class Settings(BaseSettings):
 
     app_name: str = "PaLaro API"
     version: str = "0.1.0"
+    # Keep Swagger disabled on a public deployment unless you protect it.
+    enable_docs: bool = True
 
     # Database — must be set via DATABASE_URL in .env
     database_url: str
 
     # CORS — restrict to known origins; set via CORS_ORIGINS in .env
     cors_origins: list[str] = []
+
+    # Authentication
+    auth_session_days: int = 30
+    auth_session_idle_days: int = 7
+    auth_cookie_name: str = "palaro_session"
+    auth_csrf_cookie_name: str = "palaro_csrf"
+    auth_cookie_secure: bool = False
+    auth_invite_hours: int = 72
+    auth_login_max_attempts: int = 5
+    auth_login_lock_minutes: int = 15
 
     # ML
     model_version: str = "0.1.0"

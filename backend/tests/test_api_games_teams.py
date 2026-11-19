@@ -15,11 +15,13 @@ from fastapi.testclient import TestClient
 from app.db.session import get_db
 from app.main import create_app
 from app.models import Game, Team
+from tests.conftest import install_test_auth
 
 
 @pytest.fixture
 def client(db_session):
     app = create_app()
+    install_test_auth(app)
     app.dependency_overrides[get_db] = lambda: db_session
     with TestClient(app) as test_client:
         yield test_client

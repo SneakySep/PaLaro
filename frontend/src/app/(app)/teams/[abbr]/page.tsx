@@ -7,8 +7,10 @@ import { motion } from "framer-motion";
 import { ApiError, getTeamDetail } from "@/lib/api";
 import type { FormBucket } from "@/lib/types";
 import { readableOn, teamColor } from "@/lib/teamColors";
+import { useAuth } from "@/components/auth/AuthProvider";
 import { TeamBadge } from "@/components/ui/TeamBadge";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { AccountMenu } from "@/components/auth/AccountMenu";
 
 type SeasonSelection = number | "all";
 
@@ -124,7 +126,10 @@ function TopBar({ backHref, backLabel }: { backHref: string; backLabel: string }
           {backLabel}
         </Link>
       </div>
-      <ThemeToggle />
+      <div className="flex items-center gap-2">
+        <ThemeToggle />
+        <AccountMenu />
+      </div>
     </header>
   );
 }
@@ -185,6 +190,8 @@ function TeamDetailView({
   const code = abbr.toUpperCase();
   const color = teamColor(code);
   const onColor = readableOn(color.primary);
+  const { user } = useAuth();
+  const fullArchive = user?.plan.features.archive === "full";
 
   // ``null`` means "use the team's latest season", which the API resolves.
   const [season, setSeason] = useState<SeasonSelection | null>(null);
@@ -235,6 +242,9 @@ function TeamDetailView({
     displayedSeason && displayedSeason !== "all"
       ? `${displayedSeason}-${String(Number(displayedSeason) + 1).slice(2)}`
       : "All seasons";
+
+  const seasonOptions = fullArchive ? data.seasons : data.seasons.slice(0, 2);
+  const archiveLimited = !fullArchive && data.seasons.length > 2;
 
   return (
     <PageFrame>
@@ -311,6 +321,11 @@ function TeamDetailView({
           </div>
 
           <div className="flex items-center gap-2">
+            {archiveLimited && (
+              <Link href="/account" className="text-link text-[10.5px]">
+                Older seasons on Pro
+              </Link>
+            )}
             <label htmlFor="team-season" className="sr-only">
               Season
             </label>
@@ -325,11 +340,13 @@ function TeamDetailView({
               }}
               className="control select-control"
             >
-              {data.seasons.length === 0 && (
+              {seasonOptions.length === 0 && (
                 <option value="">No seasons</option>
               )}
-              {data.seasons.length > 0 && <option value="all">All seasons</option>}
-              {data.seasons.map((s) => (
+              {fullArchive && (
+                <option value="all">All seasons</option>
+              )}
+              {seasonOptions.map((s) => (
                 <option key={s} value={String(s)}>
                   {s}-{String(s + 1).slice(2)}
                 </option>

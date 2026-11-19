@@ -11,7 +11,6 @@ import type {
   PropsSlate,
 } from "@/lib/types";
 import {
-  MAX_PARLAY_LEGS,
   formatOdds,
   formatPercent,
   formatSignedPercent,
@@ -26,6 +25,7 @@ interface ParlaySlipProps {
   playersById: Map<number, PlayerProps>;
   legs: PropLeg[];
   invalidLegs: number;
+  maxLegs: number;
   includeAvailability: boolean;
   onIncludeAvailabilityChange: (value: boolean) => void;
   odds: string;
@@ -67,6 +67,7 @@ export function ParlaySlip({
   playersById,
   legs,
   invalidLegs,
+  maxLegs,
   includeAvailability,
   onIncludeAvailabilityChange,
   odds,
@@ -167,7 +168,7 @@ export function ParlaySlip({
                 Parlay slip
               </h2>
               <span className="rounded-full border border-line bg-surface-muted/60 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-muted">
-                {legs.length}/{MAX_PARLAY_LEGS}
+                {legs.length}/{maxLegs}
               </span>
             </div>
             <p className="mt-1.5 text-[10.5px] leading-4 text-muted">
@@ -322,9 +323,10 @@ export function ParlaySlip({
           </ul>
         )}
 
-        {legs.length >= MAX_PARLAY_LEGS && (
+        {legs.length >= maxLegs && (
           <p className="mt-2 text-[10px] leading-4 text-muted">
-            Maximum of {MAX_PARLAY_LEGS} legs. Remove one to add another market.
+            Your plan allows {maxLegs} {maxLegs === 1 ? "leg" : "legs"}. Remove
+            one to add another market.
           </p>
         )}
 

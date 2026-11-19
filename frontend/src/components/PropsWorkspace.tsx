@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, getPropDates, getProps } from "@/lib/api";
 import type {
@@ -20,7 +21,9 @@ import {
   serializeLegs,
 } from "@/lib/parlay";
 import { ParlaySlip } from "./ParlaySlip";
+import { ParlayUpsell } from "./ParlayUpsell";
 import { TeamBadge } from "./ui/TeamBadge";
+import { useAuth } from "./auth/AuthProvider";
 
 interface PropsWorkspaceProps {
   dateParam: string;
@@ -465,6 +468,14 @@ export function PropsWorkspace({
   oddsParam,
   updateParams,
 }: PropsWorkspaceProps) {
+  const { user } = useAuth();
+  const features = user?.plan.features;
+  const parlayEnabled = features?.parlay ?? false;
+  // With no parlay, keep collecting legs so an upgrade can price the same slip.
+  const maxLegs = parlayEnabled
+    ? Math.max(1, features?.parlay_max_legs ?? MAX_PARLAY_LEGS)
+    : MAX_PARLAY_LEGS;
+
   const datesQuery = useQuery({
     queryKey: ["prop-dates"],
     queryFn: getPropDates,
@@ -567,7 +578,7 @@ export function PropsWorkspace({
           (leg) => legKey(leg.player_id, leg.stat) !== key
         );
       }
-      if (current.length >= MAX_PARLAY_LEGS) return current;
+      if (current.length >= maxLegs) return current;
       const market = player.markets[stat];
       return [
         ...current,
@@ -649,6 +660,27 @@ export function PropsWorkspace({
         onSelect={selectDate}
       />
 
+      {((features?.prop_games ?? null) != null ||
+        (features && !features.alternate_lines)) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] border border-line bg-surface/70 px-3 py-2 text-[10.5px] leading-4 text-muted">
+          <span className="font-semibold text-ink">
+            {user?.plan.name ?? "Current"} plan
+          </span>
+          {(features?.prop_games ?? null) != null && (
+            <span>
+              {features?.prop_games} props{" "}
+              {features?.prop_games === 1 ? "game" : "games"} per slate.
+            </span>
+          )}
+          {features && !features.alternate_lines && (
+            <span>Primary lines only.</span>
+          )}
+          <Link href="/account" className="text-link ml-auto shrink-0">
+            Compare plans
+          </Link>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11px] text-muted">
           <span className="font-display text-[14px] font-semibold tabular-nums text-ink">
@@ -680,7 +712,7 @@ export function PropsWorkspace({
               slateDate={slate.date}
               activeLegs={activeLegs}
               includeAvailability={availability}
-              limitReached={validLegs.length >= MAX_PARLAY_LEGS}
+              limitReached={validLegs.length >= maxLegs}
               onToggle={toggleMarket}
             />
           ) : (
@@ -693,29 +725,34 @@ export function PropsWorkspace({
         </div>
 
         <div id="parlay-slip" className="scroll-mt-24 xl:sticky xl:top-[76px]">
-          <ParlaySlip
-            slate={slate}
-            playersById={playersById}
-            legs={validLegs}
-            invalidLegs={invalidLegs}
-            includeAvailability={availability}
-            onIncludeAvailabilityChange={changeAvailability}
-            odds={odds}
-            onOddsChange={changeOdds}
-            onPatchLeg={(index, patch) => {
-              commitLegs((current) =>
-                current.map((leg, legIndex) =>
-                  legIndex === index ? { ...leg, ...patch } : leg
-                )
-              );
-            }}
-            onRemoveLeg={(index) => {
-              commitLegs((current) =>
-                current.filter((_, legIndex) => legIndex !== index)
-              );
-            }}
-            onClear={() => commitLegs(() => [])}
-          />
+          {parlayEnabled ? (
+            <ParlaySlip
+              slate={slate}
+              playersById={playersById}
+              legs={validLegs}
+              invalidLegs={invalidLegs}
+              maxLegs={maxLegs}
+              includeAvailability={availability}
+              onIncludeAvailabilityChange={changeAvailability}
+              odds={odds}
+              onOddsChange={changeOdds}
+              onPatchLeg={(index, patch) => {
+                commitLegs((current) =>
+                  current.map((leg, legIndex) =>
+                    legIndex === index ? { ...leg, ...patch } : leg
+                  )
+                );
+              }}
+              onRemoveLeg={(index) => {
+                commitLegs((current) =>
+                  current.filter((_, legIndex) => legIndex !== index)
+                );
+              }}
+              onClear={() => commitLegs(() => [])}
+            />
+          ) : (
+            <ParlayUpsell legCount={validLegs.length} />
+          )}
         </div>
       </div>
 

@@ -8,6 +8,7 @@ import { getTeams } from "@/lib/api";
 import { teamColor } from "@/lib/teamColors";
 import { TeamBadge } from "./ui/TeamBadge";
 import { ThemeToggle } from "./ui/ThemeToggle";
+import { AccountMenu } from "./auth/AccountMenu";
 
 /** Full league directory: every team, searchable by name or abbreviation. */
 export function TeamDirectory() {
@@ -62,7 +63,10 @@ export function TeamDirectory() {
                 Dashboard
               </Link>
             </div>
-            <ThemeToggle />
+            <div className="flex items-center gap-2">
+              <ThemeToggle />
+              <AccountMenu />
+            </div>
           </header>
 
           <motion.main

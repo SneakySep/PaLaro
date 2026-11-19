@@ -21,6 +21,7 @@ from app.models import Game, PlayerGameStat, PropLine, Team
 from app.services.player_predictor import clear_player_caches
 from data_pipeline.features.player_schemas import PROP_STATS
 from data_pipeline.training.player_train import train_player_models
+from tests.conftest import install_test_auth
 
 SCHEDULED_DATE = date(2025, 10, 20)
 
@@ -119,6 +120,7 @@ def trained_client(db_session, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "player_model_dir", str(artifact_dir))
     clear_player_caches()
     app = create_app()
+    install_test_auth(app)
     app.dependency_overrides[get_db] = lambda: db_session
     with TestClient(app) as client:
         yield client, report
@@ -229,6 +231,7 @@ def test_props_return_503_without_artifacts(
     monkeypatch.setattr(settings, "player_model_dir", str(tmp_path / "absent"))
     clear_player_caches()
     app = create_app()
+    install_test_auth(app)
     app.dependency_overrides[get_db] = lambda: db_session
     with TestClient(app) as client:
         response = client.get(

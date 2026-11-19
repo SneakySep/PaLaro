@@ -6,20 +6,30 @@
 PaLaro is a full-stack NBA game prediction platform. An XGBoost model is trained
 on historical results and team form, served through FastAPI, and presented in a
 wide, responsive Next.js dashboard with explanations, team profiles, player
-props, a parlay builder, and the full game archive.
+props, a parlay builder, and the full game archive. Access is invite-only:
+administrators create time-limited accounts, and every plan gates a different
+slice of the product.
 
 ![PaLaro dashboard](docs/screenshots/dashboard.jpg)
 
 ## Features
 
+- **Invite-only accounts** — administrators create accounts, set a plan and an
+  access window, and send a single-use activation link. Sessions are opaque
+  tokens stored hashed in Postgres, so access can be revoked immediately.
+- **Tiered plans** — Starter, Pro, and Elite control props depth, alternate
+  lines, parlay legs, archive range, CSV export, API access, alerts, and
+  concurrent sessions. Limits are enforced by the API on every request.
+- **Admin workspace** — create, extend, suspend, reactivate, re-plan, and
+  reset accounts; inspect active sessions and an append-only audit trail.
 - **Upcoming slate** — the next seven days of predictions, grouped by date, with
   home/away win probabilities and model metadata.
 - **Player props** — per-player projections for points, rebounds, assists,
-  threes, and PRA, with over/under probabilities at five half-point lines and an
-  availability-adjusted view for each market.
-- **Parlay builder** — combine up to ten player-prop legs, price the joint
-  outcome with a same-player correlation-aware Monte Carlo simulation, and
-  compare fair odds against manual book odds for EV and Kelly sizing.
+  threes, and PRA, with over/under probabilities at half-point lines (alternate
+  lines on Pro and Elite) and an availability-adjusted view for each market.
+- **Parlay builder** — combine player-prop legs (up to the plan's limit), price
+  the joint outcome with a same-player correlation-aware Monte Carlo simulation,
+  and compare fair odds against manual book odds for EV and Kelly sizing.
 - **Explainable forecasts** — each prediction breaks down the feature
   contributions that moved the model toward the home or away side.
 - **Browse the archive** — 3,800+ games filterable by status, team, season, and
@@ -56,6 +66,7 @@ props, a parlay builder, and the full game archive.
 | API | FastAPI + Uvicorn |
 | Frontend | Next.js 16 (App Router), React 19, Tailwind CSS 4, Framer Motion, TanStack Query |
 | Database | PostgreSQL 16 (Docker) |
+| Auth | Opaque database sessions + HttpOnly cookies, scrypt password hashing, CSRF double-submit |
 | Data ingestion | `nba_api` (stats.nba.com); provider abstraction for API-NBA/Sportradar |
 
 ## Monorepo layout
@@ -94,6 +105,10 @@ py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt -r requirements-dev.txt
 alembic upgrade head
+
+# Create the first administrator (prompts for a password)
+python -m scripts.create_admin --email admin@example.com --name "Admin"
+
 uvicorn app.main:app --reload --port 8000
 
 # 4. Frontend (separate terminal)
@@ -103,9 +118,74 @@ npm run dev
 ```
 
 Open `http://localhost:3000` (frontend) and `http://localhost:8000/docs` (API).
+Sign in with the administrator you just created, then open **Admin** from the
+account menu to issue the first customer account. There is no public sign-up page
+and no registration endpoint.
+
 The root `.env` feeds Docker Compose; `backend/.env` feeds FastAPI; and
 `frontend/.env.local` provides `NEXT_PUBLIC_API_URL` to Next.js. The frontend
 falls back to `http://localhost:8000` if that variable is unset.
+
+## Accounts, plans, and access
+
+Accounts are issued by an administrator. Creating an account returns a
+single-use activation link; the customer chooses their own password on
+`/activate?token=…`. Passwords are hashed with stdlib `scrypt`, and sessions are
+opaque random tokens whose SHA-256 digests are stored in Postgres.
+
+The API enforces access on every request:
+
+- no session → `401`
+- pending, suspended, not-yet-started, or expired access → `403` with a
+  machine-readable `code`
+- a feature outside the plan → `403` with `code: "upgrade_required"`
+- mutations without the CSRF header → `403`
+
+The frontend's `proxy.ts` only performs an optimistic redirect when the session
+cookie is absent. It is not the security boundary; FastAPI is.
+
+### Seeded tiers
+
+These defaults are inserted by the auth migration and can be changed in the
+`plans` table without a code deploy. Prices are placeholders (USD, per access
+period) until a payment processor is connected.
+
+| Plan | Price | Props | Alternate lines | Parlay | Archive | CSV | Sessions |
+| --- | ---: | --- | --- | --- | --- | --- | ---: |
+| Starter | $9 | 1 game/day | — | — | Last 2 seasons | — | 1 |
+| Pro | $29 | Full slate | Yes | 6 legs / 40k draws | Full | Slate | 2 |
+| Elite | $79 | Full slate | Yes | 10 legs / 100k draws | Full | Full history | 3 |
+
+Elite also enables API access and alerts. Plan changes take effect on the next
+request, and suspension or password reset revokes every session immediately.
+
+### Admin operations
+
+From the **Admin** workspace you can create an account, choose its plan and
+duration, extend or shorten access, switch plans, suspend or reactivate it,
+reissue an activation link, reset a password, and revoke sessions. Every action
+is written to the audit log shown on the same page.
+
+From the command line:
+
+```powershell
+cd backend
+
+# Create a new administrator (prompts for a password)
+python -m scripts.create_admin --email admin@example.com --name "Admin"
+
+# Promote an existing account to administrator
+python -m scripts.create_admin --email admin@example.com --force
+```
+
+Production cookie settings live under `AUTH_*` in `backend/.env`. Set
+`AUTH_COOKIE_SECURE=true` when both the frontend and API are served over HTTPS.
+The API must be on the same site as the frontend (different ports are fine in
+development) so the `SameSite=Lax` session cookie is sent.
+
+For the full operational runbook — activation links, access states, plan
+limits, the security model, and a production checklist — see
+[`docs/admin.md`](docs/admin.md).
 
 ### Populate data (optional)
 
@@ -418,7 +498,26 @@ listed in the report instead of being silently skipped.
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| GET | `/health` | Service health check |
+| GET | `/health` | Service health check (public) |
+| POST | `/api/v1/auth/login` | Sign in; sets session and CSRF cookies (public) |
+| POST | `/api/v1/auth/activate` | Redeem an invite token and choose a password (public) |
+| GET | `/api/v1/auth/me` | Current account, plan, and access window |
+| POST | `/api/v1/auth/logout` | Revoke the current session |
+| POST | `/api/v1/auth/change-password` | Change password and sign out other sessions |
+| GET | `/api/v1/auth/sessions` | List active sessions for the account |
+| POST | `/api/v1/auth/sessions/{id}/revoke` | Revoke one session |
+| GET | `/api/v1/admin/users` | List accounts (admin only) |
+| POST | `/api/v1/admin/users` | Create an account and return a single-use invite link |
+| GET | `/api/v1/admin/users/{id}` | Account detail with active sessions |
+| POST | `/api/v1/admin/users/{id}/extend` | Add days or set an explicit expiry |
+| POST | `/api/v1/admin/users/{id}/plan` | Change the account's plan |
+| POST | `/api/v1/admin/users/{id}/suspend` | Suspend access and revoke sessions |
+| POST | `/api/v1/admin/users/{id}/reactivate` | Restore access |
+| POST | `/api/v1/admin/users/{id}/invite` | Issue a new activation link |
+| POST | `/api/v1/admin/users/{id}/reset-password` | Revoke sessions and issue a reset link |
+| POST | `/api/v1/admin/users/{id}/revoke-sessions` | Sign the account out everywhere |
+| GET | `/api/v1/admin/plans` | Plans and feature limits |
+| GET | `/api/v1/admin/audit` | Recent account and admin audit events |
 | GET | `/api/v1/teams` | All known teams |
 | GET | `/api/v1/teams/{abbr}` | Team profile; defaults to the latest season. Use `?season=2023` or `?all_seasons=true` to change the scope |
 | GET | `/api/v1/games` | Games with optional `status`, `team`, `season`, `date_from`, `date_to`, `limit`, and `offset` filters |
@@ -430,19 +529,25 @@ listed in the report instead of being silently skipped.
 | GET | `/api/v1/props?date=2026-11-16` | Player projections and over/under prices for a slate; defaults to the next scheduled date |
 | GET | `/api/v1/props/dates` | Upcoming slate dates with scheduled game counts |
 | GET | `/api/v1/props/health` | Player-prop model health and version |
-| POST | `/api/v1/parlay` | Joint probability, fair odds, EV, and Kelly for 1–10 player-prop legs |
+| POST | `/api/v1/parlay` | Joint probability, fair odds, EV, and Kelly for player-prop legs (plan-limited) |
+
+Every `/api/v1` route except `auth/login` and `auth/activate` requires a valid
+session. Admin routes additionally require the `admin` role. Mutations must send
+the readable `palaro_csrf` cookie value in the `X-CSRF-Token` header.
 
 `GET /api/v1/games` returns the total number of matching rows in the
 `X-Total-Count` header, so the dashboard can paginate without a second request.
-Game results are ordered newest-first.
+Game results are ordered newest-first. Season filters older than the plan's
+archive window return `403 upgrade_required`.
 
 `POST /api/v1/predict` returns `game_id`, `home_team`, `away_team`,
 `home_win_prob` (0–1), `model_version`, and feature explanations.
 
-`POST /api/v1/parlay` accepts up to ten legs shaped like
+`POST /api/v1/parlay` accepts legs shaped like
 `{"player_id": 1630532, "stat": "points", "line": 22.5, "direction": "over"}`
 — stats are `points`, `rebounds`, `assists`, `fg3_made`, and `pra`, and lines
-must be half-points. It also accepts `date`, `include_availability`, optional
+must be half-points. Pro allows up to 6 legs and Elite up to 10; Starter does not
+include the calculator. It also accepts `date`, `include_availability`, optional
 combined `book_odds`, and `draws` (2,000–100,000). Same-player legs are drawn
 from a Gaussian copula fitted to out-of-sample residuals, so `pra` stays exactly
 `points + rebounds + assists`; legs on different players are treated as
@@ -468,7 +573,8 @@ Makefile shortcuts: `make db-up`, `make backend-run`, `make frontend-run`, and
 9. Wide dashboard, team profiles/directory, and official logos ✅
 10. Player props + parlay builder ✅
 11. Real sportsbook prop lines + market-odds parlay pricing ✅
-12. Injury/rest feeds + user accounts
+12. Invite-only accounts, tiered plans, and server-enforced access ✅
+13. Payment processor and self-service billing
 
 ## Prerequisites
 

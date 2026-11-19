@@ -1,0 +1,364 @@
+"""Authentication, access-window, and admin API tests."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app.core.config import settings
+from app.core.security import hash_password, new_token, token_hash
+from app.db.session import get_db
+from app.main import create_app
+from app.models import Invite, Plan, User, UserSession
+from app.services.plans import ensure_default_plans
+
+PASSWORD = "correct horse battery"
+
+
+@pytest.fixture
+def client(db_session):
+    ensure_default_plans(db_session)
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: db_session
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+def _plan(db, key: str) -> Plan:
+    plan = db.scalar(select(Plan).where(Plan.key == key))
+    assert plan is not None
+    return plan
+
+
+def _user(
+    db,
+    email: str,
+    *,
+    password: str | None = PASSWORD,
+    plan_key: str = "elite",
+    role: str = "user",
+    status: str = "active",
+    expires_in: timedelta | None = timedelta(days=30),
+    starts_in: timedelta | None = None,
+) -> User:
+    now = datetime.now(UTC)
+    user = User(
+        email=email,
+        name=email.split("@")[0],
+        password_hash=hash_password(password) if password else None,
+        role=role,
+        status=status,
+        plan_id=_plan(db, plan_key).id,
+        access_starts_at=now + starts_in if starts_in else now,
+        access_expires_at=now + expires_in if expires_in else None,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def _csrf(client: TestClient) -> dict[str, str]:
+    return {"X-CSRF-Token": client.cookies.get(settings.auth_csrf_cookie_name)}
+
+
+def _login(client: TestClient, email: str, password: str = PASSWORD):
+    return client.post(
+        "/api/v1/auth/login", json={"email": email, "password": password}
+    )
+
+
+def test_health_is_public_but_data_requires_login(client) -> None:
+    assert client.get("/health").status_code == 200
+    response = client.get("/api/v1/games")
+    assert response.status_code == 401
+    assert response.json()["detail"]["code"] == "not_authenticated"
+
+
+def test_login_me_and_logout_flow(client, db_session) -> None:
+    _user(db_session, "user@example.com")
+
+    assert _login(client, "user@example.com").status_code == 200
+    me = client.get("/api/v1/auth/me")
+    assert me.status_code == 200
+    assert me.json()["user"]["email"] == "user@example.com"
+    assert me.json()["user"]["status"] == "active"
+
+    assert client.get("/api/v1/games").status_code == 200
+    assert client.post("/api/v1/auth/logout", headers=_csrf(client)).status_code == 200
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+
+def test_login_rejects_bad_password_and_unknown_email(client, db_session) -> None:
+    _user(db_session, "user@example.com")
+
+    bad = _login(client, "user@example.com", "wrong password")
+    assert bad.status_code == 401
+    assert bad.json()["detail"]["code"] == "invalid_credentials"
+
+    unknown = _login(client, "nobody@example.com", PASSWORD)
+    assert unknown.status_code == 401
+    assert unknown.json()["detail"]["code"] == "invalid_credentials"
+
+
+def test_expired_access_is_rejected_on_login_and_every_request(
+    client, db_session
+) -> None:
+    user = _user(db_session, "user@example.com")
+    assert _login(client, "user@example.com").status_code == 200
+
+    user.access_expires_at = datetime.now(UTC) - timedelta(minutes=1)
+    db_session.commit()
+
+    response = client.get("/api/v1/games")
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "access_expired"
+
+    assert _login(client, "user@example.com").status_code == 403
+
+
+def test_suspended_access_is_rejected(client, db_session) -> None:
+    user = _user(db_session, "user@example.com")
+    assert _login(client, "user@example.com").status_code == 200
+
+    user.status = "suspended"
+    db_session.commit()
+
+    response = client.get("/api/v1/auth/me")
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "account_suspended"
+    assert _login(client, "user@example.com").status_code == 403
+
+
+def test_scheduled_access_cannot_be_used_early(client, db_session) -> None:
+    _user(db_session, "user@example.com", starts_in=timedelta(days=2))
+
+    response = _login(client, "user@example.com")
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "access_not_started"
+
+
+def test_activation_consumes_a_single_use_invite(client, db_session) -> None:
+    user = _user(
+        db_session,
+        "invitee@example.com",
+        password=None,
+        status="pending",
+    )
+    raw = new_token()
+    db_session.add(
+        Invite(
+            user_id=user.id,
+            token_hash=token_hash(raw),
+            purpose="invite",
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+    )
+    db_session.commit()
+
+    activated = client.post(
+        "/api/v1/auth/activate",
+        json={"token": raw, "password": "a long enough password"},
+    )
+    assert activated.status_code == 200
+    assert activated.json()["user"]["status"] == "active"
+    db_session.refresh(user)
+    assert user.status == "active"
+    assert user.password_hash is not None
+
+    reused = client.post(
+        "/api/v1/auth/activate",
+        json={"token": raw, "password": "another long password"},
+    )
+    assert reused.status_code == 400
+    assert reused.json()["detail"]["code"] == "invalid_invite"
+
+
+def test_activation_enforces_password_policy(client, db_session) -> None:
+    user = _user(
+        db_session,
+        "invitee@example.com",
+        password=None,
+        status="pending",
+    )
+    raw = new_token()
+    db_session.add(
+        Invite(
+            user_id=user.id,
+            token_hash=token_hash(raw),
+            purpose="invite",
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+    )
+    db_session.commit()
+
+    response = client.post(
+        "/api/v1/auth/activate", json={"token": raw, "password": "short"}
+    )
+    assert response.status_code == 422
+    assert user.password_hash is None
+
+
+def test_regular_users_cannot_reach_admin_routes(client, db_session) -> None:
+    _user(db_session, "user@example.com")
+    assert _login(client, "user@example.com").status_code == 200
+
+    response = client.get("/api/v1/admin/users")
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "admin_required"
+
+
+def test_admin_mutations_require_csrf(client, db_session) -> None:
+    _user(db_session, "admin@example.com", role="admin")
+    assert _login(client, "admin@example.com").status_code == 200
+
+    payload = {
+        "email": "new@example.com",
+        "name": "New User",
+        "plan_key": "pro",
+        "days": 30,
+    }
+    blocked = client.post("/api/v1/admin/users", json=payload)
+    assert blocked.status_code == 403
+    assert blocked.json()["detail"]["code"] == "csrf_failed"
+
+    allowed = client.post(
+        "/api/v1/admin/users", json=payload, headers=_csrf(client)
+    )
+    assert allowed.status_code == 200
+    assert allowed.json()["invite_token"]
+
+
+def test_admin_can_manage_the_full_account_lifecycle(client, db_session) -> None:
+    admin = _user(db_session, "admin@example.com", role="admin")
+    assert _login(client, "admin@example.com").status_code == 200
+
+    created = client.post(
+        "/api/v1/admin/users",
+        json={
+            "email": "buyer@example.com",
+            "name": "Buyer",
+            "plan_key": "starter",
+            "days": 14,
+        },
+        headers=_csrf(client),
+    )
+    assert created.status_code == 200
+    body = created.json()
+    user_id = body["user"]["id"]
+    assert body["user"]["status"] == "pending"
+    assert body["user"]["plan"]["key"] == "starter"
+    assert body["invite_token"]
+
+    changed = client.post(
+        f"/api/v1/admin/users/{user_id}/plan",
+        json={"plan_key": "pro"},
+        headers=_csrf(client),
+    )
+    assert changed.status_code == 200
+    assert changed.json()["user"]["plan"]["key"] == "pro"
+
+    extended = client.post(
+        f"/api/v1/admin/users/{user_id}/extend",
+        json={"days": 30},
+        headers=_csrf(client),
+    )
+    assert extended.status_code == 200
+    assert extended.json()["user"]["days_remaining"] >= 30
+
+    suspended = client.post(
+        f"/api/v1/admin/users/{user_id}/suspend",
+        json={"reason": "chargeback"},
+        headers=_csrf(client),
+    )
+    assert suspended.status_code == 200
+    assert suspended.json()["user"]["status"] == "suspended"
+
+    reactivated = client.post(
+        f"/api/v1/admin/users/{user_id}/reactivate", headers=_csrf(client)
+    )
+    assert reactivated.status_code == 200
+    assert reactivated.json()["user"]["status"] == "pending"
+
+    audit = client.get("/api/v1/admin/audit")
+    assert audit.status_code == 200
+    actions = {event["action"] for event in audit.json()}
+    assert {
+        "user_created",
+        "plan_changed",
+        "user_extended",
+        "user_suspended",
+        "user_reactivated",
+    } <= actions
+
+    # Admins cannot suspend themselves.
+    blocked = client.post(
+        f"/api/v1/admin/users/{admin.id}/suspend",
+        json={"reason": "oops"},
+        headers=_csrf(client),
+    )
+    assert blocked.status_code == 400
+    assert blocked.json()["detail"]["code"] == "cannot_suspend_self"
+
+
+def test_starters_are_gated_out_of_archive_and_parlay(client, db_session) -> None:
+    _user(db_session, "starter@example.com", plan_key="starter")
+    assert _login(client, "starter@example.com").status_code == 200
+
+    parlay = client.post(
+        "/api/v1/parlay",
+        json={"legs": [{"player_id": 1, "stat": "points", "line": 24.5}]},
+    )
+    assert parlay.status_code == 403
+    assert parlay.json()["detail"]["code"] == "upgrade_required"
+
+    archive = client.get(
+        "/api/v1/teams/AAA", params={"all_seasons": "true"}
+    )
+    assert archive.status_code == 403
+    assert archive.json()["detail"]["code"] == "upgrade_required"
+
+
+def test_starter_session_limit_and_revoke(client, db_session) -> None:
+    _user(db_session, "starter@example.com", plan_key="starter")
+
+    assert _login(client, "starter@example.com").status_code == 200
+    assert _login(client, "starter@example.com").status_code == 200
+
+    sessions = client.get("/api/v1/auth/sessions")
+    assert sessions.status_code == 200
+    assert len(sessions.json()) == 1
+    current = sessions.json()[0]
+    assert current["current"] is True
+
+    revoked = client.post(
+        f"/api/v1/auth/sessions/{current['id']}/revoke", headers=_csrf(client)
+    )
+    assert revoked.status_code == 200
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+
+def test_admin_session_revoke_forces_logout(client, db_session) -> None:
+    _user(db_session, "admin@example.com", role="admin")
+    victim = _user(db_session, "victim@example.com")
+
+    # Victim signs in and gets a session.
+    victim_client = TestClient(client.app)
+    assert _login(victim_client, "victim@example.com").status_code == 200
+    assert victim_client.get("/api/v1/auth/me").status_code == 200
+
+    assert _login(client, "admin@example.com").status_code == 200
+    revoked = client.post(
+        f"/api/v1/admin/users/{victim.id}/revoke-sessions", headers=_csrf(client)
+    )
+    assert revoked.status_code == 200
+    assert victim_client.get("/api/v1/auth/me").status_code == 401
+    victim_client.close()
+
+    assert db_session.scalar(
+        select(UserSession).where(UserSession.user_id == victim.id)
+    ) is not None

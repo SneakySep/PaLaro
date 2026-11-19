@@ -114,6 +114,7 @@ def test_predict_endpoint_includes_explanations(db_session, tmp_path, monkeypatc
 
     from app.core.config import settings
     from app.main import create_app
+    from tests.conftest import install_test_auth
 
     monkeypatch.setattr(settings, "model_artifact_path", str(tmp_path / "m2.ubj"))
     monkeypatch.setattr(settings, "feature_columns_path", str(tmp_path / "f2.json"))
@@ -135,7 +136,9 @@ def test_predict_endpoint_includes_explanations(db_session, tmp_path, monkeypatc
         "features": features,
     }
 
-    client = TestClient(create_app())
+    app = create_app()
+    install_test_auth(app)
+    client = TestClient(app)
     r = client.post("/api/v1/predict", json=payload)
     assert r.status_code == 200
     body = r.json()

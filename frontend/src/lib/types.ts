@@ -223,3 +223,104 @@ export interface ParlayResponse {
   kelly_fraction: number | null;
   legs: ParlayLegOut[];
 }
+
+/* ---------- Accounts and plans ---------- */
+
+export type PlanKey = "starter" | "pro" | "elite" | string;
+export type AccountStatus =
+  | "active"
+  | "pending"
+  | "scheduled"
+  | "expired"
+  | "suspended";
+
+export interface PlanFeatures {
+  game_predictions: boolean;
+  props: boolean;
+  /** Null means the full slate. */
+  prop_games: number | null;
+  alternate_lines: boolean;
+  parlay: boolean;
+  parlay_max_legs: number;
+  parlay_max_draws: number;
+  archive: "recent" | "full";
+  export: boolean | "slate" | "history";
+  api_access: boolean;
+  alerts: boolean;
+  max_sessions: number;
+}
+
+export interface Plan {
+  key: PlanKey;
+  name: string;
+  rank: number;
+  price_cents: number;
+  currency: string;
+  features: PlanFeatures;
+  max_sessions: number;
+}
+
+export interface Account {
+  id: number;
+  email: string;
+  name: string;
+  role: "user" | "admin";
+  status: AccountStatus;
+  stored_status: string;
+  plan: Plan;
+  access_starts_at: string | null;
+  access_expires_at: string | null;
+  days_remaining: number | null;
+  last_login_at: string | null;
+  created_at: string;
+  must_change_password: boolean;
+}
+
+export interface AuthResponse {
+  user: Account;
+  csrf_token: string;
+}
+
+export interface AccountSession {
+  id: number;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  ip: string | null;
+  user_agent: string | null;
+  current: boolean;
+}
+
+export interface AdminAccount extends Account {
+  active_sessions: number;
+  notes: string;
+}
+
+export interface AdminSession {
+  id: number;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  ip: string | null;
+  user_agent: string | null;
+}
+
+export interface AdminAccountDetail extends AdminAccount {
+  sessions: AdminSession[];
+}
+
+export interface InviteResponse {
+  user: Account;
+  invite_token: string;
+  invite_expires_at: string;
+}
+
+export interface AuditEvent {
+  id: number;
+  action: string;
+  actor: string | null;
+  target: string | null;
+  details: Record<string, unknown>;
+  ip: string | null;
+  created_at: string;
+}

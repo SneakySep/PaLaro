@@ -26,6 +26,7 @@ from app.services.upcoming import (
 )
 from data_pipeline.features.build import load_final_games, team_appearances
 from data_pipeline.features.schemas import FEATURE_COLUMNS
+from tests.conftest import install_test_auth
 
 
 class _StubModel:
@@ -277,6 +278,7 @@ def test_upcoming_endpoint_ok(db_session, monkeypatch) -> None:
     db_session.commit()
 
     app = create_app()
+    install_test_auth(app)
     app.dependency_overrides[get_db] = lambda: db_session
     client = TestClient(app)
     r = client.get("/api/v1/predict/upcoming", params={"days": 7})
@@ -303,6 +305,7 @@ def test_upcoming_endpoint_no_artifact_503(db_session, tmp_path, monkeypatch) ->
     predictor_mod._artifact_cache.clear()
 
     app = create_app()
+    install_test_auth(app)
     app.dependency_overrides[get_db] = lambda: db_session
     client = TestClient(app)
     r = client.get("/api/v1/predict/upcoming")
