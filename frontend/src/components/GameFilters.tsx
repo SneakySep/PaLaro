@@ -79,36 +79,34 @@ export function GameFilters({
   return (
     <div className="panel p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-        <div className="flex items-baseline gap-2">
-          <h2 className="font-display text-[16px] font-semibold tracking-[-0.01em] text-ink">
+        <div>
+          <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-muted">
+            Refine
+          </p>
+          <h2 className="font-display mt-0.5 text-[18px] font-extrabold tracking-[-0.01em] text-ink">
             Filters
           </h2>
-          <span className="text-[11px] text-muted">
-            {activeCount > 0
-              ? `${activeCount} active`
-              : "Nothing filtered"}
-          </span>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-col items-end gap-0.5">
           {activeCount > 0 && (
             <button
               type="button"
               onClick={clearAll}
-              className="text-[11px] font-medium text-muted underline-offset-3 transition-colors hover:text-ink hover:underline"
+              className="text-[10.5px] font-semibold text-court underline-offset-3 transition-colors hover:underline"
             >
               Clear all
             </button>
           )}
           <span
             aria-live="polite"
-            className="inline-flex items-baseline gap-1.5 text-[11px] text-muted"
+            className="inline-flex items-baseline gap-1.5 text-[10.5px] text-muted"
           >
             {isFetching ? (
               "Updating…"
             ) : resultCount != null ? (
               <>
-                <span className="font-display text-[14px] font-semibold tabular-nums text-ink">
+                <span className="stat-value text-[15px] text-ink">
                   {resultCount.toLocaleString()}
                 </span>
                 {resultCount === 1 ? "game" : "games"}
@@ -122,14 +120,14 @@ export function GameFilters({
         <div className="flex flex-col gap-1.5 xl:w-full">
           <span
             id="status-filter-label"
-            className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted"
+            className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted"
           >
             Status
           </span>
           <div
             role="group"
             aria-labelledby="status-filter-label"
-            className="inline-flex w-fit max-w-full gap-0.5 rounded-[10px] border border-line bg-surface-muted/70 p-0.5 xl:flex xl:w-full"
+            className="inline-flex w-fit max-w-full gap-0.5 rounded-lg border border-line bg-surface-muted/70 p-0.5 xl:flex xl:w-full"
           >
             {STATUS_OPTIONS.map((opt) => {
               const active = value.status === opt.value;
@@ -139,9 +137,9 @@ export function GameFilters({
                   type="button"
                   onClick={() => set({ status: opt.value })}
                   aria-pressed={active}
-                  className={`min-h-9 rounded-[8px] px-3 text-[11.5px] font-medium transition-colors xl:flex-1 ${
+                  className={`min-h-9 rounded-md px-3 text-[11px] font-semibold transition-colors xl:flex-1 ${
                     active
-                      ? "bg-surface text-ink shadow-[0_1px_2px_rgb(21_23_20/0.08)]"
+                      ? "bg-ink text-canvas shadow-[0_1px_2px_rgb(0_0_0/0.12)]"
                       : "text-muted hover:text-ink"
                   }`}
                 >
@@ -155,7 +153,7 @@ export function GameFilters({
         <div className="flex flex-col gap-1.5 xl:w-full">
           <label
             htmlFor="season-select"
-            className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted"
+            className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted"
           >
             Season
           </label>
@@ -175,7 +173,7 @@ export function GameFilters({
         </div>
 
         <div className="flex w-full min-w-0 flex-col gap-1.5 sm:w-auto lg:ml-auto xl:ml-0 xl:w-full">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
+          <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted">
             Date range
           </span>
           <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center xl:flex-col xl:items-stretch">
@@ -235,7 +233,7 @@ export function GameFilters({
         <div className="flex items-baseline justify-between gap-2">
           <span
             id="team-filter-label"
-            className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted"
+            className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted"
           >
             Team
           </span>
@@ -299,9 +297,9 @@ export function GameFilters({
             type="button"
             onClick={() => set({ team: "" })}
             aria-pressed={value.team === ""}
-            className={`min-h-9 shrink-0 rounded-full border px-3 text-[11.5px] font-medium transition-colors xl:col-span-2 xl:justify-center ${
+            className={`min-h-9 shrink-0 rounded-md border px-3 text-[11px] font-semibold transition-colors xl:col-span-2 xl:justify-center ${
               value.team === ""
-                ? "border-transparent bg-ink text-canvas"
+                ? "border-transparent bg-court text-white dark:text-[#06101f]"
                 : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink"
             }`}
           >
@@ -317,9 +315,9 @@ export function GameFilters({
                 aria-pressed={active}
                 aria-label={t.name}
                 title={t.name}
-                className={`flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-2 text-[11.5px] font-semibold transition-colors ${
+                className={`flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border px-2 text-[11px] font-semibold transition-colors ${
                   active
-                    ? "border-transparent bg-ink text-canvas"
+                    ? "border-transparent bg-court text-white dark:text-[#06101f]"
                     : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink"
                 }`}
               >

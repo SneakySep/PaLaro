@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "./AuthProvider";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { Logo } from "@/components/ui/Logo";
 
 function safeNext(value: string | null): string {
   if (!value) return "/";
@@ -48,122 +49,157 @@ export function LoginForm() {
   };
 
   return (
-    <div className="relative flex min-h-svh flex-1 flex-col bg-canvas">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[540px] overflow-hidden">
-        <div className="court-lines" />
-      </div>
+    <div className="grid min-h-svh flex-1 bg-surface lg:grid-cols-[minmax(0,1.08fr)_minmax(420px,0.92fr)]">
+      {/* Broadcast panel */}
+      <section className="relative flex flex-col overflow-hidden bg-league px-6 py-8 text-league-ink sm:px-10 sm:py-10 lg:px-14">
+        <div
+          className="pointer-events-none absolute inset-0 opacity-[0.22]"
+          aria-hidden="true"
+          style={{
+            backgroundImage:
+              "linear-gradient(to right, rgba(255,255,255,0.16) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.16) 1px, transparent 1px)",
+            backgroundSize: "72px 72px",
+            maskImage: "radial-gradient(circle at 30% 40%, black, transparent 75%)",
+            WebkitMaskImage:
+              "radial-gradient(circle at 30% 40%, black, transparent 75%)",
+          }}
+        />
+        <div
+          className="pointer-events-none absolute -bottom-40 -left-24 h-[520px] w-[520px] rounded-full border border-white/10"
+          aria-hidden="true"
+        />
+        <div
+          className="pointer-events-none absolute -bottom-24 left-8 h-[360px] w-[360px] rounded-full border border-white/10"
+          aria-hidden="true"
+        />
 
-      <div className="absolute right-4 top-4 z-10">
-        <ThemeToggle />
-      </div>
+        <div className="relative">
+          <Logo href="/login" tone="light" showTagline />
+        </div>
 
-      <div className="relative mx-auto flex w-full max-w-[1100px] flex-1 flex-col justify-center px-4 py-14 sm:px-8">
-        <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_420px]">
-          <div className="max-w-xl">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-signal">
-              Members only
-            </p>
-            <h1 className="mt-3 font-display text-[54px] font-semibold leading-[0.94] tracking-[-0.02em] text-ink sm:text-[68px]">
-              PaLaro
-            </h1>
-            <p className="mt-4 max-w-md text-[13.5px] leading-7 text-muted">
-              NBA game predictions, player projections, and parlay pricing in
-              one workspace. Accounts are issued by the PaLaro team, so every
-              seat is intentional.
-            </p>
+        <div className="relative my-auto max-w-xl py-12 lg:py-16">
+          <p className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[9.5px] font-bold uppercase tracking-[0.18em] text-league-muted">
+            <span className="h-1.5 w-1.5 rounded-full bg-signal" aria-hidden="true" />
+            Members only
+          </p>
+          <h1 className="font-display mt-5 text-[46px] font-black leading-[0.92] tracking-[-0.02em] text-white sm:text-[64px] xl:text-[76px]">
+            The slate,
+            <br />
+            before it tips.
+          </h1>
+          <p className="mt-5 max-w-md text-[13px] leading-6 text-league-muted">
+            Game predictions, player projections, and correlated parlay pricing
+            in one broadcast-style workspace. Accounts are issued by the PaLaro
+            team, so every seat is intentional.
+          </p>
 
-            <div className="mt-8 grid max-w-md grid-cols-3 gap-px overflow-hidden rounded-[14px] border border-line bg-line">
-              {[
-                ["Model", "XGBoost"],
-                ["Markets", "Props + ML"],
-                ["Access", "Invite only"],
-              ].map(([label, value]) => (
-                <div key={label} className="bg-surface px-3 py-3">
-                  <p className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-muted">
-                    {label}
-                  </p>
-                  <p className="mt-1 text-[11.5px] font-medium text-ink">
-                    {value}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="panel p-6 sm:p-7">
-            <h2 className="font-display text-[26px] font-semibold leading-none tracking-[-0.01em] text-ink">
-              Sign in
-            </h2>
-            <p className="mt-2 text-[11.5px] leading-5 text-muted">
-              Use the email address your account was created with.
-            </p>
-
-            {(error || (issue && issue.status !== 401)) && (
-              <div
-                role="alert"
-                className="mt-4 rounded-[10px] border border-red-200 bg-red-50 px-3 py-2.5 text-[11.5px] leading-5 text-red-800 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-300"
-              >
-                {error ?? issue?.message}
+          <div className="mt-8 grid max-w-md grid-cols-3 gap-px overflow-hidden rounded-lg border border-white/10 bg-white/10">
+            {[
+              ["Model", "XGBoost"],
+              ["Markets", "Props + ML"],
+              ["Access", "Invite only"],
+            ].map(([label, value]) => (
+              <div key={label} className="bg-league px-3 py-3">
+                <p className="text-[8.5px] font-bold uppercase tracking-[0.14em] text-league-muted">
+                  {label}
+                </p>
+                <p className="font-display mt-1 text-[13px] font-bold leading-tight text-white">
+                  {value}
+                </p>
               </div>
-            )}
-
-            <form onSubmit={submit} className="mt-5 flex flex-col gap-3.5">
-              <label className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-semibold text-ink">
-                  Email
-                </span>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  autoComplete="email"
-                  required
-                  autoFocus
-                  placeholder="you@example.com"
-                  className="control w-full"
-                />
-              </label>
-
-              <label className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-semibold text-ink">
-                  Password
-                </span>
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  autoComplete="current-password"
-                  required
-                  placeholder="Your password"
-                  className="control w-full"
-                />
-              </label>
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className="mt-1 inline-flex min-h-10 items-center justify-center rounded-[10px] bg-ink px-4 text-[12px] font-semibold text-canvas transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {submitting ? "Signing in…" : "Sign in"}
-              </button>
-            </form>
-
-            <div className="mt-5 border-t border-line pt-4">
-              <p className="text-[11px] leading-5 text-muted">
-                Have an invitation link?{" "}
-                <Link href="/activate" className="text-link">
-                  Activate your account
-                </Link>
-                .
-              </p>
-              <p className="mt-1.5 text-[10.5px] leading-4 text-muted">
-                There is no public sign-up. Contact the administrator if you
-                need access.
-              </p>
-            </div>
+            ))}
           </div>
         </div>
-      </div>
+
+        <p className="relative text-[9.5px] font-semibold uppercase tracking-[0.16em] text-league-muted">
+          2026 season · PaLaro
+        </p>
+      </section>
+
+      {/* Sign-in panel */}
+      <section className="relative flex flex-col justify-center bg-surface px-5 py-10 sm:px-10 lg:px-12">
+        <div className="absolute right-4 top-4">
+          <ThemeToggle />
+        </div>
+
+        <div className="mx-auto w-full max-w-[380px]">
+          <p className="eyebrow">Account</p>
+          <h2 className="font-display mt-2 text-[34px] font-extrabold leading-none tracking-[-0.02em] text-ink">
+            Welcome back
+          </h2>
+          <p className="mt-2.5 text-[12px] leading-5 text-muted">
+            Sign in with the email address your account was created with.
+          </p>
+
+          {(error || (issue && issue.status !== 401)) && (
+            <div
+              role="alert"
+              className="mt-4 rounded-lg border border-signal/25 bg-signal-soft px-3 py-2.5 text-[11.5px] leading-5 text-signal"
+            >
+              {error ?? issue?.message}
+            </div>
+          )}
+
+          <form onSubmit={submit} className="mt-6 flex flex-col gap-4">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+                Email
+              </span>
+              <input
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                autoComplete="email"
+                required
+                autoFocus
+                placeholder="you@example.com"
+                className="control w-full"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+                Password
+              </span>
+              <input
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete="current-password"
+                required
+                placeholder="Your password"
+                className="control w-full"
+              />
+            </label>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="btn btn-primary mt-1 min-h-11 w-full text-[12px] font-bold uppercase tracking-[0.08em]"
+            >
+              {submitting ? "Signing in…" : "Sign in"}
+            </button>
+          </form>
+
+          <div className="mt-6 rounded-lg border border-line bg-surface-muted/40 p-3.5">
+            <p className="text-[11px] leading-5 text-muted">
+              Have an invitation link?{" "}
+              <Link href="/activate" className="text-link">
+                Activate your account
+              </Link>
+              .
+            </p>
+            <p className="mt-1 text-[10px] leading-4 text-muted">
+              There is no public sign-up. Contact the administrator if you need
+              access.
+            </p>
+          </div>
+
+          <p className="mt-6 text-center text-[9.5px] font-semibold uppercase tracking-[0.14em] text-muted">
+            Invite-only access · Season 2026
+          </p>
+        </div>
+      </section>
     </div>
   );
 }

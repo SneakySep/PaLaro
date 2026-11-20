@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "./AuthProvider";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { Logo } from "@/components/ui/Logo";
 
 function FullPageSkeleton({ label }: { label: string }) {
   return (
@@ -16,12 +17,12 @@ function FullPageSkeleton({ label }: { label: string }) {
           role="status"
           aria-busy="true"
           aria-label={label}
-          className="flex flex-col items-center gap-3"
+          className="flex flex-col items-center gap-4"
         >
-          <span className="font-display text-[28px] font-semibold tracking-[-0.01em] text-ink">
-            PaLaro
+          <Logo href="/" />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
+            {label}
           </span>
-          <span className="text-[12px] text-muted">{label}</span>
         </div>
       </div>
     </div>
@@ -51,28 +52,43 @@ function AccessNotice({
               : "Account access unavailable";
 
   return (
-    <div className="relative flex min-h-svh flex-1 flex-col bg-canvas">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[500px] overflow-hidden">
-        <div className="court-lines" />
+    <div className="relative flex min-h-svh flex-1 flex-col bg-league text-league-ink">
+      <div
+        className="pointer-events-none absolute inset-0 opacity-20"
+        aria-hidden="true"
+        style={{
+          backgroundImage:
+            "linear-gradient(to right, rgba(255,255,255,0.16) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.16) 1px, transparent 1px)",
+          backgroundSize: "72px 72px",
+          maskImage: "radial-gradient(circle at 50% 35%, black, transparent 78%)",
+          WebkitMaskImage:
+            "radial-gradient(circle at 50% 35%, black, transparent 78%)",
+        }}
+      />
+      <div className="absolute right-4 top-4 z-10">
+        <ThemeToggle />
       </div>
       <div className="relative flex flex-1 items-center justify-center px-4 py-16">
-        <div className="panel w-full max-w-md p-7">
-          <p className="text-[10.5px] font-semibold uppercase tracking-[0.15em] text-muted">
-            PaLaro account
-          </p>
-          <h1 className="mt-2 font-display text-[30px] font-semibold leading-none tracking-[-0.015em] text-ink">
-            {title}
-          </h1>
-          <p className="mt-3 text-[12.5px] leading-6 text-muted">
-            {issue.message}
-          </p>
-          <div className="mt-6 flex flex-wrap gap-2">
-            <button type="button" onClick={onRetry} className="btn">
-              Try again
-            </button>
-            <button type="button" onClick={onSignOut} className="btn btn-ghost">
-              Sign out
-            </button>
+        <div className="w-full max-w-md">
+          <div className="mb-5">
+            <Logo href="/login" tone="light" showTagline />
+          </div>
+          <div className="rounded-xl bg-surface p-7 text-ink shadow-[0_40px_90px_-40px_rgb(0_0_0/0.8)]">
+            <p className="eyebrow">PaLaro account</p>
+            <h1 className="font-display mt-2 text-[30px] font-extrabold leading-[1.02] tracking-[-0.02em] text-ink">
+              {title}
+            </h1>
+            <p className="mt-3 text-[12.5px] leading-6 text-muted">
+              {issue.message}
+            </p>
+            <div className="mt-6 flex flex-wrap gap-2">
+              <button type="button" onClick={onRetry} className="btn btn-primary">
+                Try again
+              </button>
+              <button type="button" onClick={onSignOut} className="btn btn-ghost">
+                Sign out
+              </button>
+            </div>
           </div>
         </div>
       </div>

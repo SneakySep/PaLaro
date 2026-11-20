@@ -39,7 +39,7 @@ function parseTrainedAt(value?: string | null): Date | null {
 }
 
 /**
- * A single upcoming matchup.
+ * A single upcoming matchup, styled like a broadcast matchup tile.
  *
  * The probability is the focal number; team colors are confined to a thin
  * split edge and the badges so the card still reads as neutral chrome.
@@ -74,74 +74,75 @@ export function PredictionCard({ prediction, trainedAt }: PredictionCardProps) {
       <div
         className="absolute inset-x-0 top-0 h-[3px]"
         style={{
-          background: `linear-gradient(to right, ${home.primary} 0%, ${home.primary} 50%, ${away.primary} 50%, ${away.primary} 100%)`,
+          background: `linear-gradient(to right, ${away.primary} 0%, ${away.primary} 50%, ${home.primary} 50%, ${home.primary} 100%)`,
         }}
         aria-hidden="true"
       />
 
-      <div className="p-5 pt-[1.4rem]">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-muted">
-            {formatDate(game_date)}
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-muted/60 px-2.5 py-1 text-[11px] font-medium text-muted">
-            <span
-              className="h-1.5 w-1.5 rounded-full"
-              style={{ backgroundColor: favoredColor.primary }}
-              aria-hidden="true"
-            />
-            <span className="font-semibold text-ink">{favored}</span>
-            favored
-          </span>
-        </div>
+      <div className="flex items-center justify-between gap-2 border-b border-line bg-surface-muted/40 px-4 py-2.5">
+        <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted">
+          {formatDate(game_date)}
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-muted">
+          <span
+            className="h-1.5 w-1.5 rounded-full"
+            style={{ backgroundColor: favoredColor.primary }}
+            aria-hidden="true"
+          />
+          <span className="text-ink">{favored}</span>
+          favored
+        </span>
+      </div>
 
-        <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-start gap-3">
-          <Link
-            href={`/teams/${home_team}`}
-            className="group/team flex min-w-0 flex-col items-start gap-2 rounded-lg"
-            aria-label={`View ${home.name}`}
-          >
-            <span className="inline-flex rounded-[11px] transition-transform duration-200 group-hover/team:-translate-y-0.5">
-              <TeamBadge abbr={home_team} size="lg" />
-            </span>
-            <span className="flex min-w-0 flex-col gap-1">
-              <span className="truncate text-[15px] font-semibold leading-tight text-ink">
-                {home.name}
-              </span>
-              <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-muted">
-                Home
-              </span>
-            </span>
-          </Link>
-
-          <span className="pt-4 text-[10.5px] font-medium uppercase tracking-[0.14em] text-muted">
-            vs
-          </span>
-
+      <div className="px-4 pb-4 pt-4">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-2">
           <Link
             href={`/teams/${away_team}`}
-            className="group/team flex min-w-0 flex-col items-end gap-2 rounded-lg text-right"
+            className="group/team flex min-w-0 flex-col items-start gap-2 rounded-lg"
             aria-label={`View ${away.name}`}
           >
             <span className="inline-flex rounded-[11px] transition-transform duration-200 group-hover/team:-translate-y-0.5">
               <TeamBadge abbr={away_team} size="lg" />
             </span>
-            <span className="flex min-w-0 flex-col items-end gap-1">
-              <span className="truncate text-[15px] font-semibold leading-tight text-ink">
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="font-display text-[24px] font-extrabold leading-none tracking-[-0.01em] text-ink">
+                {away_team}
+              </span>
+              <span className="truncate text-[11px] text-muted">
                 {away.name}
               </span>
-              <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-muted">
-                Away
+            </span>
+          </Link>
+
+          <span className="pt-5 font-display text-[10px] font-bold uppercase tracking-[0.16em] text-muted">
+            at
+          </span>
+
+          <Link
+            href={`/teams/${home_team}`}
+            className="group/team flex min-w-0 flex-col items-end gap-2 rounded-lg text-right"
+            aria-label={`View ${home.name}`}
+          >
+            <span className="inline-flex rounded-[11px] transition-transform duration-200 group-hover/team:-translate-y-0.5">
+              <TeamBadge abbr={home_team} size="lg" />
+            </span>
+            <span className="flex min-w-0 flex-col items-end gap-0.5">
+              <span className="font-display text-[24px] font-extrabold leading-none tracking-[-0.01em] text-ink">
+                {home_team}
+              </span>
+              <span className="truncate text-[11px] text-muted">
+                {home.name}
               </span>
             </span>
           </Link>
         </div>
 
-        <div className="mt-5">
+        <div className="mt-4">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
+            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted">
               Win probability
             </span>
+            <span className="text-[10px] font-medium text-muted">Away / Home</span>
           </div>
           <WinProbabilityBar
             homeProb={home_win_prob}
@@ -156,10 +157,12 @@ export function PredictionCard({ prediction, trainedAt }: PredictionCardProps) {
           awayTeam={away_team}
         />
 
-        <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-3">
-          <span className="text-[11px] text-muted">Model forecast</span>
+        <div className="mt-3.5 flex items-center justify-between gap-3 border-t border-line pt-3">
+          <span className="text-[10.5px] font-medium text-muted">
+            Model forecast
+          </span>
           <span
-            className="inline-flex items-center gap-1.5 truncate text-[11px] text-muted"
+            className="inline-flex items-center gap-1.5 truncate text-[10.5px] text-muted"
             title={trainedTitle}
           >
             <svg

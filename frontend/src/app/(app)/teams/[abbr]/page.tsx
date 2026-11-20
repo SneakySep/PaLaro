@@ -9,8 +9,7 @@ import type { FormBucket } from "@/lib/types";
 import { readableOn, teamColor } from "@/lib/teamColors";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { TeamBadge } from "@/components/ui/TeamBadge";
-import { ThemeToggle } from "@/components/ui/ThemeToggle";
-import { AccountMenu } from "@/components/auth/AccountMenu";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 type SeasonSelection = number | "all";
 
@@ -31,21 +30,21 @@ function StatCell({
   return (
     <div className="bg-surface p-4">
       <div className="flex items-baseline justify-between gap-2">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
+        <p className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
           {label}
         </p>
-        <p className="font-display text-[11px] font-semibold tabular-nums text-muted">
+        <p className="stat-value text-[11px] text-muted">
           {winPct(bucket)}
         </p>
       </div>
-      <p className="mt-1.5 font-display text-[28px] font-semibold leading-none tracking-[-0.01em] tabular-nums text-ink">
+      <p className="stat-value mt-2 text-[30px] text-ink">
         {bucket.wins}
         <span className="mx-1 text-muted">–</span>
         {bucket.losses}
       </p>
-      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-muted">
+      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-[2px] bg-surface-muted">
         <div
-          className="h-full rounded-full transition-[width] duration-500"
+          className="h-full rounded-[2px] transition-[width] duration-500"
           style={{
             width: `${Math.round(bucket.win_rate * 100)}%`,
             backgroundColor: accent,
@@ -88,49 +87,10 @@ function PageFrame({ children }: { children: React.ReactNode }) {
       <div className="pointer-events-none absolute inset-x-0 top-0 h-[420px] overflow-hidden">
         <div className="court-lines" />
       </div>
-      <div className="relative flex flex-1 flex-col items-center px-4 pb-16 pt-6 sm:px-8 sm:pt-8">
-        <div className="w-full max-w-[1440px]">{children}</div>
+      <div className="relative mx-auto w-full max-w-[1440px] px-4 pb-20 pt-5 sm:px-8 sm:pt-6">
+        {children}
       </div>
     </div>
-  );
-}
-
-function TopBar({ backHref, backLabel }: { backHref: string; backLabel: string }) {
-  return (
-    <header className="flex items-center justify-between gap-4 border-b border-line pb-4">
-      <div className="flex items-baseline gap-4">
-        <Link
-          href="/"
-          className="font-display text-[26px] font-semibold leading-none tracking-[-0.01em] text-ink"
-          aria-label="PaLaro home"
-        >
-          PaLaro
-        </Link>
-        <Link
-          href={backHref}
-          className="inline-flex items-center gap-1 text-[11.5px] font-medium text-muted transition-colors hover:text-ink"
-        >
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M15 18l-6-6 6-6" />
-          </svg>
-          {backLabel}
-        </Link>
-      </div>
-      <div className="flex items-center gap-2">
-        <ThemeToggle />
-        <AccountMenu />
-      </div>
-    </header>
   );
 }
 
@@ -138,43 +98,37 @@ function TeamPageSkeleton() {
   return (
     <PageFrame>
       <div role="status" aria-label="Loading team" aria-busy="true">
-        <div className="flex items-center justify-between border-b border-line pb-4">
-          <div className="skeleton h-7 w-24 rounded-md" />
-          <div className="skeleton h-10 w-10 rounded-[10px]" />
+        <div className="skeleton h-[196px] w-full rounded-lg" />
+        <div className="mt-5 flex items-center justify-between">
+          <div className="skeleton h-4 w-40 rounded" />
+          <div className="skeleton h-9 w-32 rounded-lg" />
         </div>
-        <div className="pt-8">
-          <div className="skeleton h-[196px] w-full rounded-[20px]" />
-          <div className="mt-5 flex items-center justify-between">
-            <div className="skeleton h-4 w-40 rounded" />
-            <div className="skeleton h-9 w-32 rounded-[10px]" />
-          </div>
-          <div className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-[18px] border border-line bg-line sm:grid-cols-4">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="bg-surface p-4">
-                <div className="skeleton h-2.5 w-12 rounded" />
-                <div className="skeleton mt-2 h-7 w-16 rounded" />
-                <div className="skeleton mt-3 h-1.5 w-full rounded-full" />
-                <div className="skeleton mt-2 h-2.5 w-24 rounded" />
+        <div className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="bg-surface p-4">
+              <div className="skeleton h-2.5 w-12 rounded" />
+              <div className="skeleton mt-2 h-7 w-16 rounded" />
+              <div className="skeleton mt-3 h-1.5 w-full rounded-full" />
+              <div className="skeleton mt-2 h-2.5 w-24 rounded" />
+            </div>
+          ))}
+        </div>
+        <div className="mt-6 grid gap-5 md:grid-cols-2">
+          {Array.from({ length: 2 }).map((_, i) => (
+            <div key={i} className="panel overflow-hidden">
+              <div className="border-b border-line px-4 py-3">
+                <div className="skeleton h-4 w-28 rounded" />
               </div>
-            ))}
-          </div>
-          <div className="mt-6 grid gap-5 md:grid-cols-2">
-            {Array.from({ length: 2 }).map((_, i) => (
-              <div key={i} className="panel overflow-hidden">
-                <div className="border-b border-line px-4 py-3">
-                  <div className="skeleton h-4 w-28 rounded" />
-                </div>
-                <div className="flex flex-col gap-2 p-3">
-                  {Array.from({ length: 5 }).map((_, j) => (
-                    <div
-                      key={j}
-                      className="skeleton h-9 w-full rounded-[10px]"
-                    />
-                  ))}
-                </div>
+              <div className="flex flex-col gap-2 p-3">
+                {Array.from({ length: 5 }).map((_, j) => (
+                  <div
+                    key={j}
+                    className="skeleton h-9 w-full rounded-lg"
+                  />
+                ))}
               </div>
-            ))}
-          </div>
+            </div>
+          ))}
         </div>
       </div>
     </PageFrame>
@@ -215,16 +169,15 @@ function TeamDetailView({
         : "We couldn't load this team right now.";
     return (
       <PageFrame>
-        <TopBar backHref="/?tab=browse" backLabel="All games" />
-        <div className="panel mt-8 flex flex-col items-center gap-3 p-10 text-center">
-          <p className="text-[13px] text-muted">{message}</p>
-          <Link
-            href="/?tab=browse"
-            className="text-link text-[12px]"
-          >
-            Back to games
-          </Link>
-        </div>
+        <EmptyState
+          title={message}
+          description="Head back to the archive to pick another team or game."
+          action={
+            <Link href="/?tab=browse" className="btn btn-primary">
+              Back to games
+            </Link>
+          }
+        />
       </PageFrame>
     );
   }
@@ -248,20 +201,17 @@ function TeamDetailView({
 
   return (
     <PageFrame>
-      <TopBar backHref="/?tab=browse" backLabel="All games" />
-
       <motion.main
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35, ease: "easeOut" }}
-        className="pt-8"
       >
         <header
-          className="relative overflow-hidden rounded-[20px] p-6 ring-1 ring-black/10 sm:p-7 dark:ring-white/15"
+          className="relative overflow-hidden rounded-lg p-6 ring-1 ring-black/10 sm:p-7 dark:ring-white/15"
           style={{ backgroundColor: color.primary, color: onColor }}
         >
           <span
-            className="pointer-events-none absolute -right-2 top-1/2 -translate-y-1/2 select-none font-display text-[180px] font-semibold leading-none opacity-[0.09]"
+            className="font-display pointer-events-none absolute -right-2 top-1/2 -translate-y-1/2 select-none text-[190px] font-black leading-none opacity-[0.09]"
             aria-hidden="true"
           >
             {data.abbr}
@@ -273,19 +223,19 @@ function TeamDetailView({
                 <TeamBadge abbr={data.abbr} size="lg" />
               </span>
               <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] opacity-75">
+                <p className="text-[9.5px] font-bold uppercase tracking-[0.16em] opacity-75">
                   {[data.conference, data.division].filter(Boolean).join(" · ") ||
                     "NBA"}
                 </p>
-                <h1 className="mt-2 font-display text-[40px] font-semibold leading-[0.95] tracking-[-0.015em] sm:text-[48px]">
+                <h1 className="font-display mt-2 text-[38px] font-black leading-[0.95] tracking-[-0.015em] sm:text-[46px]">
                   {data.name}
                 </h1>
-                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] font-medium opacity-85">
+                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] font-medium opacity-90">
                   <span>{seasonLabel}</span>
                   {data.streak && (
                     <span>
                       Streak{" "}
-                      <span className="font-display text-[14px] font-semibold tabular-nums">
+                      <span className="stat-value text-[15px]">
                         {data.streak}
                       </span>
                     </span>
@@ -295,15 +245,15 @@ function TeamDetailView({
             </div>
 
             <div className="text-right">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] opacity-70">
+              <p className="text-[9.5px] font-bold uppercase tracking-[0.16em] opacity-70">
                 Record
               </p>
-              <p className="mt-1 font-display text-[46px] font-semibold leading-none tracking-[-0.01em] tabular-nums">
+              <p className="stat-value mt-1 text-[48px]">
                 {data.overall.wins}
                 <span className="mx-1 opacity-50">–</span>
                 {data.overall.losses}
               </p>
-              <p className="mt-1 text-[11px] font-medium opacity-75">
+              <p className="mt-1 text-[11px] font-medium opacity-80">
                 {winPct(data.overall)} win rate
               </p>
             </div>
@@ -312,10 +262,10 @@ function TeamDetailView({
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-baseline gap-2">
-            <h2 className="font-display text-[18px] font-semibold tracking-[-0.01em] text-ink">
+            <h2 className="font-display text-[19px] font-extrabold tracking-[-0.01em] text-ink">
               Season form
             </h2>
-            <span className="text-[11px] text-muted">
+            <span className="text-[10.5px] text-muted">
               {isFetching ? "Updating…" : seasonLabel}
             </span>
           </div>
@@ -357,7 +307,7 @@ function TeamDetailView({
 
         <section
           aria-label="Season record"
-          className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-[18px] border border-line bg-line shadow-[var(--panel-shadow)] sm:grid-cols-4"
+          className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line shadow-[var(--panel-shadow)] sm:grid-cols-4"
         >
           <StatCell label="Overall" bucket={data.overall} accent={color.primary} />
           <StatCell label="Home" bucket={data.home} accent={color.primary} />
@@ -368,10 +318,10 @@ function TeamDetailView({
         <div className="mt-6 grid gap-5 md:grid-cols-2">
           <section className="panel overflow-hidden">
             <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
-              <h2 className="font-display text-[16px] font-semibold tracking-[-0.01em] text-ink">
+              <h2 className="font-display text-[17px] font-extrabold tracking-[-0.01em] text-ink">
                 Recent results
               </h2>
-              <span className="font-display text-[12px] font-semibold tabular-nums text-muted">
+              <span className="stat-value text-[13px] text-muted">
                 {data.recent.length}
               </span>
             </div>
@@ -393,10 +343,10 @@ function TeamDetailView({
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <span
-                          className={`font-display flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] text-[11px] font-semibold ${
+                          className={`font-display flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] text-[10.5px] font-bold ${
                             g.won
-                              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400"
-                              : "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-400"
+                              ? "bg-positive-soft text-positive"
+                              : "bg-signal-soft text-signal"
                           }`}
                           aria-label={g.won ? "Win" : "Loss"}
                         >
@@ -423,7 +373,7 @@ function TeamDetailView({
                             { month: "short", day: "numeric" }
                           )}
                         </span>
-                        <span className="min-w-14 text-right font-display text-[15px] font-semibold tabular-nums text-ink">
+                        <span className="stat-value min-w-14 text-right text-[16px] text-ink">
                           {ptsFor != null && ptsAgainst != null
                             ? `${ptsFor}–${ptsAgainst}`
                             : "—"}
@@ -438,10 +388,10 @@ function TeamDetailView({
 
           <section className="panel overflow-hidden">
             <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
-              <h2 className="font-display text-[16px] font-semibold tracking-[-0.01em] text-ink">
+              <h2 className="font-display text-[17px] font-extrabold tracking-[-0.01em] text-ink">
                 Upcoming
               </h2>
-              <span className="font-display text-[12px] font-semibold tabular-nums text-muted">
+              <span className="stat-value text-[13px] text-muted">
                 {data.upcoming.length}
               </span>
             </div>

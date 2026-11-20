@@ -34,28 +34,30 @@ function TeamRow({
     <div className="flex items-center gap-2">
       <TeamBadge abbr={abbr} size="sm" />
       <span
-        className={`truncate text-[13px] ${
-          won
-            ? "font-semibold text-ink"
-            : "font-medium text-muted"
+        className={`font-display w-9 shrink-0 text-[13px] font-bold tracking-[0.01em] ${
+          won ? "text-ink" : "text-muted"
+        }`}
+      >
+        {abbr}
+      </span>
+      <span
+        className={`min-w-0 flex-1 truncate text-[12px] ${
+          won ? "font-medium text-ink" : "text-muted"
         }`}
       >
         {name}
       </span>
       {won && (
-        <>
-          <span
-            className="h-1.5 w-1.5 shrink-0 rounded-full"
-            style={{ backgroundColor: color.primary }}
-            aria-hidden="true"
-          />
-          <span className="sr-only">Winner</span>
-        </>
+        <span
+          className="h-1.5 w-1.5 shrink-0 rounded-full"
+          style={{ backgroundColor: color.primary }}
+          aria-hidden="true"
+        />
       )}
       {showScore && (
         <span
-          className={`ml-auto shrink-0 font-display text-[16px] leading-none tabular-nums ${
-            won ? "font-semibold text-ink" : "text-muted"
+          className={`stat-value w-8 shrink-0 text-right text-[18px] ${
+            won ? "text-ink" : "text-muted"
           }`}
         >
           {points}
@@ -82,10 +84,10 @@ export function GameCard({ game }: GameCardProps) {
   const winnerColor = homeWon ? home.primary : awayWon ? away.primary : null;
 
   return (
-    <div className="relative overflow-hidden rounded-[12px] border border-line bg-surface px-3.5 py-3 transition-colors group-hover:border-line-strong group-hover:bg-surface-muted/40">
+    <div className="relative overflow-hidden rounded-[10px] border border-line bg-surface px-3 py-2.5 transition-colors group-hover:border-line-strong group-hover:bg-surface-muted/40">
       {winnerColor && (
         <span
-          className="absolute inset-y-2.5 left-0 w-[2.5px] rounded-full"
+          className="absolute inset-y-2.5 left-0 w-[3px] rounded-r-full"
           style={{ backgroundColor: winnerColor }}
           aria-hidden="true"
         />
@@ -109,15 +111,17 @@ export function GameCard({ game }: GameCardProps) {
           />
         </div>
 
-        <div className="flex shrink-0 flex-col items-end gap-1.5">
-          <span className="text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">
+        <div className="flex w-14 shrink-0 flex-col items-end gap-1 border-l border-line pl-3">
+          <span className="text-[9.5px] font-bold uppercase tracking-[0.1em] text-muted">
             {formatDate(game.date)}
           </span>
-          {!hasScore && (
-            <span className="rounded-full border border-line bg-surface-muted/60 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.08em] text-muted">
-              {game.status}
-            </span>
-          )}
+          <span
+            className={`text-[9px] font-bold uppercase tracking-[0.1em] ${
+              isFinal ? "text-muted" : "text-signal"
+            }`}
+          >
+            {isFinal ? "Final" : game.status}
+          </span>
         </div>
       </div>
     </div>

@@ -15,7 +15,6 @@ import { motion } from "framer-motion";
 import {
   ApiError,
   getGames,
-  getHealth,
   getModelMetrics,
   getPropDates,
   getSeasons,
@@ -27,11 +26,11 @@ import { PredictionCard } from "@/components/PredictionCard";
 import { GameCard } from "@/components/GameCard";
 import { GameDetailDrawer } from "@/components/GameDetailDrawer";
 import { GameFilters, type GameFilterState } from "@/components/GameFilters";
-import { CommandPalette } from "@/components/CommandPalette";
 import { PropsWorkspace } from "@/components/PropsWorkspace";
-import { AccountMenu } from "@/components/auth/AccountMenu";
+import { SlateRail } from "@/components/dashboard/SlateRail";
 import { TeamBadge } from "@/components/ui/TeamBadge";
-import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { SectionHeader } from "@/components/ui/SectionHeader";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { useAuth } from "@/components/auth/AuthProvider";
 
 type Tab = "predictions" | "browse" | "props";
@@ -104,58 +103,20 @@ function DateHeading({ iso, count }: { iso: string; count: number }) {
   const isToday = primary === "Today";
 
   return (
-    <div className="flex items-center gap-2.5">
+    <div className="flex items-center gap-2.5 border-b border-line pb-2">
       <span
-        className={`h-3.5 w-[3px] rounded-full ${
+        className={`h-2 w-2 rounded-[2px] ${
           isToday ? "bg-signal" : "bg-line-strong"
         }`}
         aria-hidden="true"
       />
-      <h2 className="font-display text-[17px] font-semibold leading-none tracking-[-0.01em] text-ink">
+      <h2 className="font-display text-[18px] font-extrabold uppercase tracking-[0.01em] text-ink">
         {primary}
       </h2>
-      <span className="text-[12px] text-muted">{secondary}</span>
-      <span className="ml-auto text-[11px] font-medium tabular-nums text-muted">
+      <span className="text-[11.5px] text-muted">{secondary}</span>
+      <span className="stat-value ml-auto text-[12px] text-muted">
         {count} {count === 1 ? "game" : "games"}
       </span>
-    </div>
-  );
-}
-
-function StatusPill({
-  state,
-  version,
-}: {
-  state: "loading" | "error" | "ok";
-  version?: string;
-}) {
-  const styles =
-    state === "ok"
-      ? "border-emerald-200/80 bg-emerald-50/80 text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300"
-      : state === "error"
-        ? "border-red-200/80 bg-red-50/80 text-red-800 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300"
-        : "border-line bg-surface-muted/60 text-muted";
-
-  return (
-    <div
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${styles}`}
-      title={state === "ok" ? `API v${version}` : undefined}
-    >
-      <span className="relative flex h-1.5 w-1.5" aria-hidden="true">
-        {state === "ok" && (
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-        )}
-        <span
-          className={`relative inline-flex h-1.5 w-1.5 rounded-full ${
-            state === "ok"
-              ? "bg-emerald-500"
-              : state === "error"
-                ? "bg-red-500"
-                : "bg-muted"
-          }`}
-        />
-      </span>
-      {state === "loading" ? "Connecting" : state === "ok" ? "Live" : "Offline"}
     </div>
   );
 }
@@ -164,17 +125,32 @@ function SlateStat({
   label,
   value,
   title,
+  highlight = false,
 }: {
   label: string;
   value: string;
   title?: string;
+  highlight?: boolean;
 }) {
   return (
-    <div className="bg-surface px-4 py-3.5" title={title}>
-      <p className="whitespace-nowrap text-[10.5px] font-semibold uppercase tracking-[0.1em] text-muted sm:text-[11px] sm:tracking-[0.14em]">
+    <div
+      className={`px-4 py-4 ${
+        highlight ? "bg-league text-league-ink" : "bg-surface"
+      }`}
+      title={title}
+    >
+      <p
+        className={`whitespace-nowrap text-[9.5px] font-bold uppercase tracking-[0.14em] ${
+          highlight ? "text-league-muted" : "text-muted"
+        }`}
+      >
         {label}
       </p>
-      <p className="mt-1.5 font-display text-[28px] font-semibold leading-none tracking-[-0.01em] tabular-nums text-ink xl:text-[32px]">
+      <p
+        className={`stat-value mt-2 text-[30px] xl:text-[34px] ${
+          highlight ? "text-league-ink" : "text-ink"
+        }`}
+      >
         {value}
       </p>
     </div>
@@ -242,46 +218,39 @@ function ShellSkeleton() {
       <div className="pointer-events-none absolute inset-x-0 top-0 h-[500px] overflow-hidden">
         <div className="court-lines" />
       </div>
-      <div className="relative flex flex-1 flex-col items-center px-4 pb-16 pt-6 sm:px-8 sm:pt-8">
-        <div
-          className="w-full max-w-[1440px]"
-          role="status"
-          aria-label="Loading dashboard"
-          aria-busy="true"
-        >
-          <div className="flex items-center justify-between border-b border-line pb-4">
-            <div className="skeleton h-7 w-24 rounded-md" />
-            <div className="flex items-center gap-2">
-              <div className="skeleton h-9 w-20 rounded-full" />
-              <div className="skeleton h-9 w-28 rounded-[10px]" />
-              <div className="skeleton h-9 w-9 rounded-[10px]" />
-            </div>
+      <div
+        className="relative mx-auto w-full max-w-[1440px] px-4 pb-20 pt-5 sm:px-8 sm:pt-6"
+        role="status"
+        aria-label="Loading dashboard"
+        aria-busy="true"
+      >
+        <div className="mb-7">
+          <div className="skeleton h-2.5 w-28 rounded" />
+          <div className="mt-3 flex gap-2 overflow-hidden">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div
+                key={i}
+                className="skeleton h-[86px] w-[172px] shrink-0 rounded-xl"
+              />
+            ))}
           </div>
-          <div className="pt-8">
-            <div className="skeleton h-3 w-24 rounded" />
-            <div className="skeleton mt-3 h-11 w-64 rounded-lg" />
-            <div className="skeleton mt-3 h-4 w-72 rounded" />
-            <div className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-[18px] border border-line bg-line sm:grid-cols-4">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="bg-surface px-4 py-3.5">
-                  <div className="skeleton h-2.5 w-16 rounded" />
-                  <div className="skeleton mt-2 h-7 w-14 rounded" />
-                </div>
-              ))}
+        </div>
+        <div className="skeleton h-3 w-24 rounded" />
+        <div className="skeleton mt-3 h-12 w-72 rounded-lg" />
+        <div className="skeleton mt-3 h-4 w-80 rounded" />
+        <div className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="bg-surface px-4 py-4">
+              <div className="skeleton h-2.5 w-16 rounded" />
+              <div className="skeleton mt-2 h-8 w-14 rounded" />
             </div>
-            <div className="skeleton mt-6 h-11 w-full rounded-[12px] sm:w-80" />
-            <div className="mt-7 flex flex-col gap-6">
-              <div className="flex items-center justify-between">
-                <div className="skeleton h-4 w-36 rounded" />
-                <div className="skeleton h-3 w-12 rounded" />
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <PredictionSkeleton key={i} />
-                ))}
-              </div>
-            </div>
-          </div>
+          ))}
+        </div>
+        <div className="skeleton mt-5 h-11 w-full rounded-lg sm:w-80" />
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <PredictionSkeleton key={i} />
+          ))}
         </div>
       </div>
     </div>
@@ -300,6 +269,7 @@ function HomeContent() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [selectedGame, setSelectedGame] = useState<Game | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const searchKey = searchParams.toString();
 
   // URL params are client state (tab, filters, prop slate, parlay slip). Keep
@@ -381,11 +351,6 @@ function HomeContent() {
     window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
   };
 
-  const healthQuery = useQuery({
-    queryKey: ["health"],
-    queryFn: getHealth,
-    refetchInterval: 30_000,
-  });
   const { user } = useAuth();
   const fullArchive = user?.plan.features.archive === "full";
   const teamsQuery = useQuery({ queryKey: ["teams"], queryFn: getTeams });
@@ -435,12 +400,6 @@ function HomeContent() {
     // Keep completed results current while the archive is open.
     refetchInterval: 5 * 60_000,
   });
-
-  const apiState = healthQuery.isLoading
-    ? "loading"
-    : healthQuery.isError
-      ? "error"
-      : "ok";
 
   const games = gamesQuery.data?.games;
   const totalGames = gamesQuery.data?.total;
@@ -498,6 +457,13 @@ function HomeContent() {
     filters.dateFrom !== "" ||
     filters.dateTo !== "";
 
+  const activeFilterCount = [
+    filters.status !== "",
+    filters.team !== "",
+    filters.season !== "",
+    filters.dateFrom !== "" || filters.dateTo !== "",
+  ].filter(Boolean).length;
+
   const pageTitle =
     tab === "predictions"
       ? "Tonight's slate"
@@ -521,111 +487,76 @@ function HomeContent() {
 
   return (
     <div className="relative flex flex-1 flex-col bg-canvas">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[500px] overflow-hidden">
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-[520px] overflow-hidden">
         <div className="court-lines" />
       </div>
 
-      <div className="relative flex flex-1 flex-col items-center px-4 pb-16 pt-6 sm:px-8 sm:pt-8">
-        <div className="w-full max-w-[1440px]">
-          <header className="flex items-center justify-between gap-4 border-b border-line pb-4">
-            <div className="flex items-center gap-5">
-              <Link
-                href="/"
-                className="group flex items-baseline gap-2.5 rounded"
-                aria-label="PaLaro home"
-              >
-                <span className="font-display text-[26px] font-semibold leading-none tracking-[-0.01em] text-ink">
-                  PaLaro
-                </span>
-                <span className="hidden text-[11px] font-medium text-muted transition-colors group-hover:text-ink sm:inline">
-                  NBA predictions
-                </span>
-              </Link>
-              <Link
-                href="/teams"
-                className="hidden rounded text-[11.5px] font-medium text-muted transition-colors hover:text-ink sm:inline"
-              >
-                Teams
-              </Link>
-            </div>
+      <div className="relative mx-auto w-full max-w-[1440px] px-4 pb-20 pt-5 sm:px-8 sm:pt-6">
+        <SlateRail onSelect={setSelectedGame} />
 
-            <div className="flex items-center gap-2">
-              <StatusPill
-                state={apiState}
-                version={healthQuery.data?.version}
-              />
-              <CommandPalette teams={teamsQuery.data ?? []} />
-              <ThemeToggle />
-              <AccountMenu />
-            </div>
-          </header>
+        <motion.main
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35, ease: "easeOut" }}
+        >
+          <SectionHeader
+            eyebrow={
+              tab === "predictions"
+                ? "Next 7 days"
+                : tab === "props"
+                  ? "Slate projections"
+                  : "All seasons, newest first"
+            }
+            title={pageTitle}
+            description={pageSubtitle}
+          />
 
-          <motion.main
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, ease: "easeOut" }}
-            className="pt-8"
-          >
-            <div className="flex flex-wrap items-end justify-between gap-5">
-              <div>
-                <p className="text-[11px] font-medium text-muted">
-                  {tab === "predictions"
-                    ? "Next 7 days"
-                    : tab === "props"
-                      ? "Slate projections"
-                      : "All seasons, newest first"}
-                </p>
-                <h1 className="mt-1.5 font-display text-[40px] font-semibold leading-[0.98] tracking-[-0.015em] text-ink sm:text-[46px] xl:text-[52px]">
-                  {pageTitle}
-                </h1>
-                <p className="mt-2 max-w-xl text-[13px] leading-6 text-muted">
-                  {pageSubtitle}
-                </p>
-              </div>
-            </div>
+          <div className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line shadow-[var(--panel-shadow)] sm:grid-cols-4">
+            <SlateStat
+              highlight
+              label="Next 7 days"
+              value={upcomingCount != null ? String(upcomingCount) : "—"}
+            />
+            <SlateStat
+              label="Today"
+              value={todayCount != null ? String(todayCount) : "—"}
+            />
+            <SlateStat
+              label={hasFilters ? "Matching" : "Games"}
+              value={totalGames != null ? totalGames.toLocaleString() : "—"}
+              title="Games in the archive."
+            />
+            <SlateStat
+              label="Accuracy"
+              value={accuracyLabel}
+              title="Model accuracy on a chronological hold-out split at training time. Not a guarantee for any single game."
+            />
+          </div>
 
-            <div className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-[18px] border border-line bg-line shadow-[var(--panel-shadow)] sm:grid-cols-4">
-              <SlateStat
-                label="Next 7 days"
-                value={upcomingCount != null ? String(upcomingCount) : "—"}
-              />
-              <SlateStat
-                label="Today"
-                value={todayCount != null ? String(todayCount) : "—"}
-              />
-              <SlateStat
-                label={hasFilters ? "Matching" : "Games"}
-                value={totalGames != null ? totalGames.toLocaleString() : "—"}
-                title="Games in the archive."
-              />
-              <SlateStat
-                label="Accuracy"
-                value={accuracyLabel}
-                title="Model accuracy on a chronological hold-out split at training time. Not a guarantee for any single game."
-              />
-            </div>
-
-            <div className="sticky top-0 z-30 -mx-4 mt-3 bg-canvas/90 px-4 py-3 backdrop-blur-md sm:-mx-8 sm:px-8">
-              <div
-                role="tablist"
-                aria-label="Dashboard view"
-                className="flex w-full gap-1 rounded-[12px] border border-line bg-surface-muted/70 p-1 sm:w-fit"
-              >
+          <div className="sticky top-[92px] z-30 -mx-4 mt-5 border-b border-line bg-canvas/90 px-4 backdrop-blur-md sm:-mx-8 sm:px-8">
+            <div
+              role="tablist"
+              aria-label="Dashboard view"
+              className="no-scrollbar flex gap-1 overflow-x-auto"
+            >
               {(
                 [
                   {
                     id: "predictions",
                     label: "Upcoming",
+                    short: "Upcoming",
                     count: upcomingCount,
                   },
                   {
                     id: "browse",
                     label: "Browse games",
+                    short: "Browse",
                     count: totalGames ?? null,
                   },
                   {
                     id: "props",
                     label: "Player props",
+                    short: "Props",
                     count: null,
                   },
                 ] as const
@@ -640,44 +571,42 @@ function HomeContent() {
                     aria-selected={selected}
                     aria-controls={`${t.id}-panel`}
                     onClick={() => setTab(t.id)}
-                    className={`relative flex min-h-9 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] px-2 text-[12px] font-medium transition-colors sm:flex-none sm:gap-2 sm:px-3.5 sm:text-[12.5px] ${
+                    className={`relative flex min-h-11 shrink-0 items-center gap-2 px-3 text-[12.5px] font-semibold transition-colors sm:px-3.5 ${
                       selected ? "text-ink" : "text-muted hover:text-ink"
                     }`}
                   >
-                    {selected && (
-                      <motion.span
-                        layoutId="tab-pill"
-                        className="absolute inset-0 rounded-[9px] border border-line bg-surface shadow-[0_1px_2px_rgb(21_23_20/0.06)]"
-                        transition={{
-                          type: "spring",
-                          stiffness: 420,
-                          damping: 34,
-                        }}
-                      />
-                    )}
-                    <span className="relative z-10">{t.label}</span>
+                    <span className="sm:hidden">{t.short}</span>
+                    <span className="hidden sm:inline">{t.label}</span>
                     {t.count != null && (
                       <span
-                        className={`relative z-10 font-display text-[11.5px] font-semibold tabular-nums sm:text-[12px] ${
-                          selected ? "text-signal" : "text-muted"
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
+                          selected
+                            ? "bg-court-soft text-court"
+                            : "bg-surface-muted text-muted"
                         }`}
                       >
                         {t.count.toLocaleString()}
                       </span>
                     )}
+                    {selected && (
+                      <span
+                        className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-signal"
+                        aria-hidden="true"
+                      />
+                    )}
                   </button>
                 );
               })}
-              </div>
             </div>
+          </div>
 
-            {tab === "predictions" && (
+          {tab === "predictions" && (
               <section
                 id="predictions-panel"
                 role="tabpanel"
                 aria-labelledby="predictions-tab"
                 aria-busy={upcomingQuery.isLoading}
-                className="mt-7 flex flex-col gap-7"
+                className="mt-6 flex flex-col gap-7"
               >
                 {upcomingQuery.isLoading && (
                   <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -688,8 +617,8 @@ function HomeContent() {
                 )}
 
                 {upcomingQuery.isError && (
-                  <div className="rounded-[16px] border border-red-200/80 bg-red-50/70 p-4 dark:border-red-500/20 dark:bg-red-500/5">
-                    <p className="text-[13px] font-medium text-red-800 dark:text-red-300">
+                  <div className="rounded-2xl border border-signal/25 bg-signal-soft p-4">
+                    <p className="text-[13px] font-medium text-signal">
                       {upcomingQuery.error instanceof ApiError &&
                       upcomingQuery.error.status === 503
                         ? "Predictions are temporarily unavailable while the model loads."
@@ -698,7 +627,7 @@ function HomeContent() {
                     <button
                       type="button"
                       onClick={() => upcomingQuery.refetch()}
-                      className="mt-2 text-[12px] font-medium text-red-800 underline underline-offset-3 dark:text-red-300"
+                      className="btn mt-3 min-h-9"
                     >
                       Try again
                     </button>
@@ -707,18 +636,19 @@ function HomeContent() {
 
                 {upcomingQuery.isSuccess &&
                   upcomingQuery.data.length === 0 && (
-                    <div className="panel p-6 text-center">
-                      <p className="text-[13px] text-muted">
-                        No games in the next 7 days.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setTab("browse")}
-                        className="text-link mt-2 text-[12px]"
-                      >
-                        Browse the archive
-                      </button>
-                    </div>
+                    <EmptyState
+                      title="No games in the next 7 days"
+                      description="The slate is clear. Browse the archive to see how the model has priced recent games."
+                      action={
+                        <button
+                          type="button"
+                          onClick={() => setTab("browse")}
+                          className="btn btn-primary"
+                        >
+                          Browse the archive
+                        </button>
+                      }
+                    />
                   )}
 
                 {predictionsByDate.map(([date, preds]) => (
@@ -744,25 +674,61 @@ function HomeContent() {
                 role="tabpanel"
                 aria-labelledby="browse-tab"
                 aria-busy={gamesQuery.isLoading}
-                className="mt-7"
+                className="mt-6"
               >
                 {(teamsQuery.isError || seasonsQuery.isError) && (
-                  <div className="mb-5 rounded-[14px] border border-amber-200/80 bg-amber-50/70 px-4 py-3 text-[12.5px] text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/5 dark:text-amber-300">
+                  <div className="mb-4 rounded-2xl border border-gold/30 bg-gold-soft px-4 py-3 text-[12.5px] text-gold">
                     Some filter options couldn&apos;t load. You can still browse
                     games with the filters that are available.
                   </div>
                 )}
 
                 <div className="grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)] xl:items-start">
-                  <div className="min-w-0 xl:sticky xl:top-[78px] xl:max-h-[calc(100vh-5.5rem)] xl:overflow-y-auto">
-                    <GameFilters
-                      value={filters}
-                      onChange={setFilters}
-                      teams={teamsQuery.data ?? []}
-                      seasons={seasonOptions}
-                      resultCount={totalGames}
-                      isFetching={gamesQuery.isFetching}
-                    />
+                  <div className="min-w-0 xl:sticky xl:top-[150px] xl:max-h-[calc(100vh-11rem)] xl:overflow-y-auto">
+                    <button
+                      type="button"
+                      onClick={() => setFiltersOpen((open) => !open)}
+                      aria-expanded={filtersOpen}
+                      aria-controls="game-filters"
+                      className="btn mb-2 w-full justify-between xl:hidden"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M4 6h16M7 12h10M10 18h4" />
+                        </svg>
+                        Filters
+                        {activeFilterCount > 0 && (
+                          <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-court px-1 text-[10px] font-bold text-white dark:text-[#06101f]">
+                            {activeFilterCount}
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-muted">
+                        {filtersOpen ? "Hide" : "Show"}
+                      </span>
+                    </button>
+                    <div
+                      id="game-filters"
+                      className={filtersOpen ? "block" : "hidden xl:block"}
+                    >
+                      <GameFilters
+                        value={filters}
+                        onChange={setFilters}
+                        teams={teamsQuery.data ?? []}
+                        seasons={seasonOptions}
+                        resultCount={totalGames}
+                        isFetching={gamesQuery.isFetching}
+                      />
+                    </div>
                   </div>
 
                   <div className="flex min-w-0 flex-col gap-5">
@@ -775,8 +741,8 @@ function HomeContent() {
                     )}
 
                 {gamesQuery.isError && (
-                  <div className="rounded-[16px] border border-red-200/80 bg-red-50/70 p-4 dark:border-red-500/20 dark:bg-red-500/5">
-                    <p className="text-[13px] font-medium text-red-800 dark:text-red-300">
+                  <div className="rounded-2xl border border-signal/25 bg-signal-soft p-4">
+                    <p className="text-[13px] font-medium text-signal">
                       {gamesQuery.error instanceof ApiError
                         ? gamesQuery.error.message
                         : "We couldn't load games. Check your connection and try again."}
@@ -784,7 +750,7 @@ function HomeContent() {
                     <button
                       type="button"
                       onClick={() => gamesQuery.refetch()}
-                      className="mt-2 text-[12px] font-medium text-red-800 underline underline-offset-3 dark:text-red-300"
+                      className="btn mt-3 min-h-9"
                     >
                       Try again
                     </button>
@@ -792,35 +758,41 @@ function HomeContent() {
                 )}
 
                 {gamesQuery.isSuccess && gameCount === 0 && (
-                  <div className="panel p-6 text-center">
-                    <p className="text-[13px] text-muted">
-                      No games match these filters.
-                    </p>
-                    {hasFilters && (
-                      <button
-                        type="button"
-                        onClick={() => setFilters(EMPTY_FILTERS)}
-                        className="text-link mt-2 text-[12px]"
-                      >
-                        Clear all filters
-                      </button>
-                    )}
-                    {!hasFilters && offset > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => goToOffset(0)}
-                        className="text-link mt-2 text-[12px]"
-                      >
-                        Back to the first page
-                      </button>
-                    )}
-                  </div>
+                  <EmptyState
+                    title="No games match these filters"
+                    description={
+                      hasFilters
+                        ? "Try widening the date range or clearing the team and season filters."
+                        : offset > 0
+                          ? "This page is past the end of the archive."
+                          : "There are no games in the archive yet."
+                    }
+                    action={
+                      hasFilters ? (
+                        <button
+                          type="button"
+                          onClick={() => setFilters(EMPTY_FILTERS)}
+                          className="btn btn-primary"
+                        >
+                          Clear all filters
+                        </button>
+                      ) : offset > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => goToOffset(0)}
+                          className="btn"
+                        >
+                          Back to the first page
+                        </button>
+                      ) : undefined
+                    }
+                  />
                 )}
 
                 {grouped.map(([date, dateGames]) => (
                   <div key={date} className="flex flex-col gap-2.5">
                     <DateHeading iso={date} count={dateGames.length} />
-                    <div className="grid gap-2 sm:grid-cols-2 2xl:grid-cols-3">
+                    <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
                       {dateGames.map((g) => (
                         <button
                           key={g.game_id}
@@ -828,7 +800,7 @@ function HomeContent() {
                           onClick={() => setSelectedGame(g)}
                           aria-haspopup="dialog"
                           aria-expanded={selectedGame?.game_id === g.game_id}
-                          className="block w-full cursor-pointer rounded-[12px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+                          className="block w-full cursor-pointer rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-court focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
                         >
                           <GameCard game={g} />
                         </button>
@@ -840,14 +812,14 @@ function HomeContent() {
                 {gamesQuery.isSuccess &&
                   totalGames != null &&
                   totalGames > 0 && (
-                    <div className="mt-1 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-line bg-surface px-3.5 py-3">
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-3">
                       <p className="text-[11.5px] text-muted">
                         Showing{" "}
-                        <span className="font-display text-[13px] font-semibold tabular-nums text-ink">
+                        <span className="stat-value text-[13px] text-ink">
                           {showingFrom}–{showingTo}
                         </span>{" "}
                         of{" "}
-                        <span className="font-display text-[13px] font-semibold tabular-nums text-ink">
+                        <span className="stat-value text-[13px] text-ink">
                           {totalGames.toLocaleString()}
                         </span>{" "}
                         games
@@ -967,8 +939,7 @@ function HomeContent() {
                 </p>
               </footer>
             )}
-          </motion.main>
-        </div>
+        </motion.main>
       </div>
 
       <GameDetailDrawer

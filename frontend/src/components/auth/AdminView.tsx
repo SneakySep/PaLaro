@@ -23,8 +23,8 @@ import type {
   Plan,
 } from "@/lib/types";
 import { useAuth } from "./AuthProvider";
-import { AccountMenu } from "./AccountMenu";
-import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { SectionHeader } from "@/components/ui/SectionHeader";
+import { StatusPill } from "@/components/ui/StatusPill";
 
 function formatDate(value: string | null): string {
   if (!value) return "—";
@@ -58,24 +58,6 @@ function formatMoney(cents: number, currency: string): string {
   } catch {
     return `${(cents / 100).toFixed(2)} ${currency}`;
   }
-}
-
-function StatusPill({ status }: { status: string }) {
-  const tone =
-    status === "active"
-      ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300"
-      : status === "expired"
-        ? "border-red-200 bg-red-50 text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300"
-        : status === "suspended"
-          ? "border-red-200 bg-red-50 text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300"
-          : "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300";
-  return (
-    <span
-      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] ${tone}`}
-    >
-      {status}
-    </span>
-  );
 }
 
 interface InviteLink {
@@ -230,17 +212,33 @@ export function AdminView() {
 
   if (!isAdmin) {
     return (
-      <div className="relative flex min-h-svh flex-1 flex-col bg-canvas">
+      <div className="relative flex flex-1 flex-col bg-canvas">
         <div className="relative flex flex-1 items-center justify-center px-4 py-16">
           <div className="panel w-full max-w-md p-7 text-center">
-            <h1 className="font-display text-[28px] font-semibold text-ink">
+            <span className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-full bg-signal-soft text-signal">
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="4" y="10" width="16" height="10" rx="2" />
+                <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+              </svg>
+            </span>
+            <h1 className="font-display mt-4 text-[28px] font-extrabold text-ink">
               Administrator only
             </h1>
             <p className="mt-2 text-[12px] leading-6 text-muted">
               This area manages billing access and invitations. Your account
               does not have the admin role.
             </p>
-            <Link href="/" className="btn mt-5">
+            <Link href="/" className="btn btn-primary mt-5">
               Back to dashboard
             </Link>
           </div>
@@ -250,200 +248,169 @@ export function AdminView() {
   }
 
   return (
-    <div className="relative flex min-h-svh flex-1 flex-col bg-canvas">
+    <div className="relative flex flex-1 flex-col bg-canvas">
       <div className="pointer-events-none absolute inset-x-0 top-0 h-[440px] overflow-hidden">
         <div className="court-lines" />
       </div>
 
-      <div className="relative flex flex-1 flex-col items-center px-4 pb-16 pt-6 sm:px-8 sm:pt-8">
-        <div className="w-full max-w-[1360px]">
-          <header className="flex items-center justify-between gap-4 border-b border-line pb-4">
-            <div className="flex items-center gap-5">
-              <Link
-                href="/"
-                className="font-display text-[26px] font-semibold leading-none tracking-[-0.01em] text-ink"
-                aria-label="PaLaro home"
-              >
-                PaLaro
-              </Link>
-              <Link
-                href="/"
-                className="hidden items-center gap-1 text-[11.5px] font-medium text-muted transition-colors hover:text-ink sm:inline-flex"
-              >
-                Dashboard
-              </Link>
+      <main className="relative mx-auto w-full max-w-[1360px] px-4 pb-20 pt-5 sm:px-8 sm:pt-6">
+        <SectionHeader
+          eyebrow="Admin workspace"
+          title="Users and access"
+          description="Create accounts, set a plan and an access window, then send the single-use activation link. Sessions are revoked server-side when access is suspended or reset."
+          action={
+            <div className="flex items-center gap-2 text-[10.5px] text-muted">
+              <span>{users.length} listed</span>
+              <span aria-hidden="true">·</span>
+              <span>{plans.length} plans</span>
             </div>
-            <div className="flex items-center gap-2">
-              <ThemeToggle />
-              <AccountMenu />
-            </div>
-          </header>
+          }
+        />
 
-          <main className="pt-8">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <p className="text-[11px] font-medium text-muted">
-                  Admin workspace
+        {actionError && (
+          <div
+            role="alert"
+            className="mt-5 rounded-lg border border-signal/25 bg-signal-soft px-3 py-2.5 text-[11.5px] leading-5 text-signal"
+          >
+            {actionError}
+          </div>
+        )}
+
+        {invite && (
+          <section className="mt-5 rounded-lg border border-signal/25 bg-signal-soft p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-signal">
+                  Single-use activation link
                 </p>
-                <h1 className="mt-1.5 font-display text-[38px] font-semibold leading-[0.98] tracking-[-0.015em] text-ink sm:text-[44px]">
-                  Users and access
-                </h1>
-                <p className="mt-2 max-w-xl text-[12px] leading-6 text-muted">
-                  Create accounts, set a plan and an access window, then send
-                  the single-use activation link. Sessions are revoked
-                  server-side when access is suspended or reset.
+                <p className="mt-1 text-[11.5px] font-medium text-ink">
+                  Send this to {invite.email}. It expires{" "}
+                  {formatDateTime(invite.expiresAt)} and can only be used
+                  once.
+                </p>
+                <p className="mt-2 break-all rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[10px] leading-5 text-ink">
+                  {invite.url}
                 </p>
               </div>
-              <div className="flex items-center gap-2 text-[10.5px] text-muted">
-                <span>{users.length} listed</span>
-                <span aria-hidden="true">·</span>
-                <span>{plans.length} plans</span>
+              <div className="flex shrink-0 gap-2">
+                <button type="button" onClick={copyInvite} className="btn">
+                  {copied ? "Copied" : "Copy link"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInvite(null)}
+                  className="btn btn-ghost"
+                >
+                  Dismiss
+                </button>
               </div>
             </div>
+          </section>
+        )}
 
-            {actionError && (
-              <div
-                role="alert"
-                className="mt-5 rounded-[10px] border border-red-200 bg-red-50 px-3 py-2.5 text-[11.5px] leading-5 text-red-800 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-300"
+        <div className="mt-6 grid gap-5 xl:grid-cols-[360px_minmax(0,1fr)] xl:items-start">
+          <div className="flex flex-col gap-5">
+            <section className="panel p-5">
+              <p className="eyebrow">Invite</p>
+              <h2 className="font-display mt-2 text-[22px] font-extrabold leading-none tracking-[-0.01em] text-ink">
+                Create account
+              </h2>
+              <p className="mt-2 text-[10.5px] leading-5 text-muted">
+                The account starts pending. The customer activates it with
+                the link returned here.
+              </p>
+
+              <form
+                onSubmit={submitCreate}
+                className="mt-4 flex flex-col gap-3"
               >
-                {actionError}
-              </div>
-            )}
-
-            {invite && (
-              <section className="mt-5 rounded-[12px] border border-signal/25 bg-signal-soft p-4 dark:border-signal/30">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-signal">
-                      Single-use activation link
-                    </p>
-                    <p className="mt-1 text-[11.5px] font-medium text-ink">
-                      Send this to {invite.email}. It expires{" "}
-                      {formatDateTime(invite.expiresAt)} and can only be used
-                      once.
-                    </p>
-                    <p className="mt-2 break-all rounded-[8px] border border-line bg-surface px-2.5 py-2 font-mono text-[10px] leading-5 text-ink">
-                      {invite.url}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 gap-2">
-                    <button type="button" onClick={copyInvite} className="btn">
-                      {copied ? "Copied" : "Copy link"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setInvite(null)}
-                      className="btn"
+                <label className="flex flex-col gap-1">
+                  <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+                    Email
+                  </span>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    required
+                    placeholder="customer@example.com"
+                    className="control w-full"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+                    Name
+                  </span>
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder="Customer name"
+                    className="control w-full"
+                  />
+                </label>
+                <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+                      Plan
+                    </span>
+                    <select
+                      value={planKey}
+                      onChange={(event) => setPlanKey(event.target.value)}
+                      className="control select-control w-full"
                     >
-                      Dismiss
-                    </button>
-                  </div>
+                      {plans.map((plan) => (
+                        <option key={plan.key} value={plan.key}>
+                          {plan.name} —{" "}
+                          {formatMoney(plan.price_cents, plan.currency)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+                      Days
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={3650}
+                      value={days}
+                      onChange={(event) => setDays(event.target.value)}
+                      className="control w-full tabular-nums"
+                    />
+                  </label>
                 </div>
-              </section>
-            )}
+                <label className="flex flex-col gap-1">
+                  <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+                    Internal notes
+                  </span>
+                  <textarea
+                    value={notes}
+                    onChange={(event) => setNotes(event.target.value)}
+                    rows={2}
+                    placeholder="Payment reference, special terms…"
+                    className="control w-full resize-y py-2"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={createMutation.isPending || plans.length === 0}
+                  className="btn btn-primary mt-1 w-full"
+                >
+                  {createMutation.isPending
+                    ? "Creating…"
+                    : "Create and generate invite"}
+                </button>
+              </form>
+            </section>
 
-            <div className="mt-6 grid gap-5 xl:grid-cols-[360px_minmax(0,1fr)] xl:items-start">
-              <div className="flex flex-col gap-5">
-                <section className="panel p-5">
-                  <h2 className="font-display text-[20px] font-semibold leading-none tracking-[-0.01em] text-ink">
-                    Create account
-                  </h2>
-                  <p className="mt-2 text-[10.5px] leading-5 text-muted">
-                    The account starts pending. The customer activates it with
-                    the link returned here.
-                  </p>
-
-                  <form
-                    onSubmit={submitCreate}
-                    className="mt-4 flex flex-col gap-2.5"
-                  >
-                    <label className="flex flex-col gap-1">
-                      <span className="text-[10.5px] font-semibold text-ink">
-                        Email
-                      </span>
-                      <input
-                        type="email"
-                        value={email}
-                        onChange={(event) => setEmail(event.target.value)}
-                        required
-                        placeholder="customer@example.com"
-                        className="control w-full"
-                      />
-                    </label>
-                    <label className="flex flex-col gap-1">
-                      <span className="text-[10.5px] font-semibold text-ink">
-                        Name
-                      </span>
-                      <input
-                        type="text"
-                        value={name}
-                        onChange={(event) => setName(event.target.value)}
-                        placeholder="Customer name"
-                        className="control w-full"
-                      />
-                    </label>
-                    <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2">
-                      <label className="flex flex-col gap-1">
-                        <span className="text-[10.5px] font-semibold text-ink">
-                          Plan
-                        </span>
-                        <select
-                          value={planKey}
-                          onChange={(event) => setPlanKey(event.target.value)}
-                          className="control select-control w-full"
-                        >
-                          {plans.map((plan) => (
-                            <option key={plan.key} value={plan.key}>
-                              {plan.name} —{" "}
-                              {formatMoney(plan.price_cents, plan.currency)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="flex flex-col gap-1">
-                        <span className="text-[10.5px] font-semibold text-ink">
-                          Days
-                        </span>
-                        <input
-                          type="number"
-                          min={1}
-                          max={3650}
-                          value={days}
-                          onChange={(event) => setDays(event.target.value)}
-                          className="control w-full tabular-nums"
-                        />
-                      </label>
-                    </div>
-                    <label className="flex flex-col gap-1">
-                      <span className="text-[10.5px] font-semibold text-ink">
-                        Internal notes
-                      </span>
-                      <textarea
-                        value={notes}
-                        onChange={(event) => setNotes(event.target.value)}
-                        rows={2}
-                        placeholder="Payment reference, special terms…"
-                        className="control w-full resize-y py-2"
-                      />
-                    </label>
-                    <button
-                      type="submit"
-                      disabled={createMutation.isPending || plans.length === 0}
-                      className="mt-1 inline-flex min-h-10 items-center justify-center rounded-[10px] bg-ink px-4 text-[12px] font-semibold text-canvas transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {createMutation.isPending
-                        ? "Creating…"
-                        : "Create and generate invite"}
-                    </button>
-                  </form>
-                </section>
-
-                <section className="panel overflow-hidden">
-                  <div className="border-b border-line px-4 py-3">
-                    <h2 className="font-display text-[16px] font-semibold tracking-[-0.01em] text-ink">
-                      Recent activity
-                    </h2>
-                  </div>
+            <section className="panel overflow-hidden">
+              <div className="border-b border-line px-4 py-3">
+                <h2 className="font-display text-[17px] font-extrabold tracking-[-0.01em] text-ink">
+                  Recent activity
+                </h2>
+              </div>
                   {auditQuery.isLoading ? (
                     <div className="flex flex-col gap-2 p-3">
                       {Array.from({ length: 5 }).map((_, index) => (
@@ -482,9 +449,14 @@ export function AdminView() {
 
               <section className="panel overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
-                  <h2 className="font-display text-[19px] font-semibold tracking-[-0.01em] text-ink">
-                    Accounts
-                  </h2>
+                  <div>
+                    <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-muted">
+                      Directory
+                    </p>
+                    <h2 className="font-display mt-0.5 text-[22px] font-extrabold tracking-[-0.01em] text-ink">
+                      Accounts
+                    </h2>
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <input
                       type="search"
@@ -533,14 +505,14 @@ export function AdminView() {
                   </p>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[800px] border-collapse text-left">
+                    <table className="w-full min-w-[900px] border-collapse text-left">
                       <thead>
-                        <tr className="border-b border-line bg-surface-muted/35 text-[9.5px] uppercase tracking-[0.1em] text-muted">
-                          <th className="px-4 py-2.5 font-semibold">Account</th>
-                          <th className="px-3 py-2.5 font-semibold">Plan</th>
-                          <th className="px-3 py-2.5 font-semibold">Access</th>
-                          <th className="px-3 py-2.5 font-semibold">Sessions</th>
-                          <th className="px-3 py-2.5 font-semibold">Actions</th>
+                        <tr className="border-b border-line bg-surface-muted/35 text-[9px] font-bold uppercase tracking-[0.12em] text-muted">
+                          <th className="px-4 py-2.5">Account</th>
+                          <th className="px-3 py-2.5">Plan</th>
+                          <th className="px-3 py-2.5">Access</th>
+                          <th className="px-3 py-2.5">Sessions</th>
+                          <th className="px-3 py-2.5">Actions</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -719,7 +691,7 @@ export function AdminView() {
                                         ? "You cannot suspend your own account"
                                         : undefined
                                     }
-                                    className="btn min-h-7 border-red-200 px-2 text-[9.5px] text-red-700 hover:bg-red-50 disabled:opacity-35 dark:border-red-500/25 dark:text-red-300 dark:hover:bg-red-500/10"
+                                    className="btn min-h-7 border-signal/25 px-2 text-[9.5px] text-signal hover:bg-signal-soft disabled:opacity-35"
                                   >
                                     Suspend
                                   </button>
@@ -744,10 +716,12 @@ export function AdminView() {
               {plans.map((plan) => (
                 <div key={plan.key} className="panel p-4">
                   <div className="flex items-baseline justify-between gap-2">
-                    <h3 className="font-display text-[19px] font-semibold text-ink">
-                      {plan.name}
-                    </h3>
-                    <span className="font-display text-[16px] font-semibold tabular-nums text-ink">
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-display text-[20px] font-extrabold text-ink">
+                        {plan.name}
+                      </h3>
+                    </div>
+                    <span className="stat-value text-[17px] text-ink">
                       {formatMoney(plan.price_cents, plan.currency)}
                     </span>
                   </div>
@@ -771,9 +745,7 @@ export function AdminView() {
                 </div>
               ))}
             </section>
-          </main>
-        </div>
-      </div>
+      </main>
     </div>
   );
 }

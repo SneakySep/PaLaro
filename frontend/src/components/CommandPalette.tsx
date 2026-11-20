@@ -119,7 +119,7 @@ export function CommandPalette({ teams }: CommandPaletteProps) {
         aria-label="Search teams"
         aria-haspopup="dialog"
         aria-expanded={open}
-        className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-line bg-surface px-2.5 text-[11.5px] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"
+        className="inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[11px] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"
       >
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
           <circle cx="11" cy="11" r="7" />
@@ -148,14 +148,14 @@ export function CommandPalette({ teams }: CommandPaletteProps) {
               aria-modal="true"
               aria-label="Search teams"
               tabIndex={-1}
-              className="fixed left-1/2 top-[12%] z-50 w-[calc(100%-2rem)] max-w-lg overflow-hidden rounded-[18px] border border-line bg-surface shadow-[0_40px_90px_-42px_rgb(21_23_20/0.55)] outline-none"
+              className="fixed left-1/2 top-[12%] z-50 w-[calc(100%-2rem)] max-w-lg overflow-hidden rounded-xl border border-line bg-surface shadow-[0_40px_90px_-42px_rgb(0_0_0/0.6)] outline-none"
               initial={{ opacity: 0, y: -10, scale: 0.98, x: "-50%" }}
               animate={{ opacity: 1, y: 0, scale: 1, x: "-50%" }}
               exit={{ opacity: 0, y: -8, scale: 0.98, x: "-50%" }}
               transition={{ type: "spring", stiffness: 400, damping: 34 }}
             >
               <div className="border-b border-line p-3">
-                <div className="flex items-center gap-2.5 rounded-[10px] border border-line bg-surface-muted/40 px-3 transition-colors focus-within:border-signal focus-within:bg-surface">
+                <div className="flex items-center gap-2.5 rounded-[10px] border border-line bg-surface-muted/40 px-3 transition-colors focus-within:border-court focus-within:bg-surface">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="shrink-0 text-muted" aria-hidden="true">
                     <circle cx="11" cy="11" r="7" />
                     <path d="M21 21l-4.3-4.3" />
@@ -206,7 +206,7 @@ export function CommandPalette({ teams }: CommandPaletteProps) {
                       aria-selected={i === activeIndex}
                       onMouseEnter={() => setActive(i)}
                       onClick={item.run}
-                      className={`relative flex w-full cursor-pointer items-center gap-3 rounded-[10px] px-3 py-2 text-left text-[13px] transition-colors ${
+                      className={`relative flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-left text-[13px] transition-colors ${
                         i === activeIndex
                           ? "bg-surface-muted"
                           : "hover:bg-surface-muted/60"

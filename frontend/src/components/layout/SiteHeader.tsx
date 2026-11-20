@@ -1,0 +1,194 @@
+"use client";
+
+import { Suspense } from "react";
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
+import { getHealth, getTeams } from "@/lib/api";
+import { useAuth } from "@/components/auth/AuthProvider";
+import { AccountMenu } from "@/components/auth/AccountMenu";
+import { CommandPalette } from "@/components/CommandPalette";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { Logo } from "@/components/ui/Logo";
+
+interface NavItem {
+  href: string;
+  label: string;
+  match: (pathname: string, tab: string | null) => boolean;
+}
+
+const NAV: NavItem[] = [
+  {
+    href: "/",
+    label: "Games",
+    match: (pathname, tab) => pathname === "/" && !tab,
+  },
+  {
+    href: "/?tab=props",
+    label: "Props",
+    match: (pathname, tab) => pathname === "/" && tab === "props",
+  },
+  {
+    href: "/?tab=browse",
+    label: "Archive",
+    match: (pathname, tab) => pathname === "/" && tab === "browse",
+  },
+  {
+    href: "/teams",
+    label: "Teams",
+    match: (pathname) => pathname.startsWith("/teams"),
+  },
+];
+
+function NavLinks({ mobile = false }: { mobile?: boolean }) {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const tab = searchParams.get("tab");
+
+  if (mobile) return null;
+
+  return (
+    <nav aria-label="Primary" className="hidden h-16 items-center md:flex">
+      {NAV.map((item) => {
+        const active = item.match(pathname, tab);
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            aria-current={active ? "page" : undefined}
+            className={`relative flex h-16 items-center px-3 text-[12.5px] font-medium transition-colors lg:px-4 ${
+              active ? "text-ink" : "text-muted hover:text-ink"
+            }`}
+          >
+            {item.label}
+            {active && (
+              <span
+                className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-signal lg:inset-x-4"
+                aria-hidden="true"
+              />
+            )}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function NavFallback() {
+  return (
+    <div className="hidden h-16 items-center gap-1 md:flex" aria-hidden="true">
+      {NAV.map((item) => (
+        <span key={item.href} className="px-3 text-[12.5px] text-muted lg:px-4">
+          {item.label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function ApiStatus() {
+  const healthQuery = useQuery({
+    queryKey: ["health"],
+    queryFn: getHealth,
+    refetchInterval: 30_000,
+    staleTime: 15_000,
+  });
+
+  const state = healthQuery.isLoading
+    ? "loading"
+    : healthQuery.isError
+      ? "error"
+      : "ok";
+
+  return (
+    <span
+      className="hidden items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-[10px] font-semibold text-muted sm:inline-flex"
+      title={
+        state === "ok"
+          ? `API v${healthQuery.data?.version}`
+          : state === "error"
+            ? "API unreachable"
+            : "Connecting to the API"
+      }
+    >
+      <span className="relative flex h-1.5 w-1.5" aria-hidden="true">
+        {state === "ok" && (
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-positive opacity-50" />
+        )}
+        <span
+          className={`relative inline-flex h-1.5 w-1.5 rounded-full ${
+            state === "ok"
+              ? "bg-positive"
+              : state === "error"
+                ? "bg-signal"
+                : "bg-muted"
+          }`}
+        />
+      </span>
+      {state === "loading" ? "Connecting" : state === "ok" ? "Live" : "Offline"}
+    </span>
+  );
+}
+
+/**
+ * App chrome: the slim league strip plus the main navigation.
+ *
+ * The strip carries the invite-only context and plan, while the white bar
+ * stays close to an NBA broadcast header: wordmark, flat nav, red active rule.
+ */
+export function SiteHeader() {
+  const { user } = useAuth();
+  const teamsQuery = useQuery({ queryKey: ["teams"], queryFn: getTeams });
+  const days = user?.days_remaining;
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-line bg-surface/90 backdrop-blur-xl">
+      <div className="bg-league text-league-ink">
+        <div className="mx-auto flex h-7 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-8">
+          <p className="truncate text-[9px] font-semibold uppercase tracking-[0.18em] text-league-muted">
+            <span className="sm:hidden">NBA · Members only</span>
+            <span className="hidden sm:inline">NBA predictions · Members only</span>
+          </p>
+          <div className="flex shrink-0 items-center gap-3 text-[9px] font-semibold uppercase tracking-[0.14em]">
+            {user && (
+              <>
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className="h-1.5 w-1.5 rounded-full bg-[#54d39a]"
+                    aria-hidden="true"
+                  />
+                  Access active
+                </span>
+                <span className="hidden text-league-muted sm:inline">
+                  {days == null
+                    ? "No expiry"
+                    : days === 0
+                      ? "Ends today"
+                      : `${days} days left`}
+                </span>
+                <span className="rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[9px] font-bold tracking-[0.12em]">
+                  {user.plan.name}
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="mx-auto flex h-16 max-w-[1440px] items-center gap-3 px-4 sm:px-8">
+        <Logo showTagline className="shrink-0" />
+
+        <Suspense fallback={<NavFallback />}>
+          <NavLinks />
+        </Suspense>
+
+        <div className="ml-auto flex items-center gap-2">
+          <ApiStatus />
+          <CommandPalette teams={teamsQuery.data ?? []} />
+          <ThemeToggle />
+          <AccountMenu />
+        </div>
+      </div>
+    </header>
+  );
+}

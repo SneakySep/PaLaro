@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ApiError, getPropDates, getProps } from "@/lib/api";
 import type {
   GameProps,
@@ -85,7 +85,7 @@ function DateRail({
   return (
     <div className="panel p-2.5">
       <div className="flex items-center justify-between gap-2 px-1 pb-2">
-        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+        <span className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-muted">
           Slate date
         </span>
         <span className="text-[10px] text-muted">
@@ -94,7 +94,7 @@ function DateRail({
             : `${dates.length} upcoming ${dates.length === 1 ? "date" : "dates"}`}
         </span>
       </div>
-      <div className="no-scrollbar flex gap-1 overflow-x-auto pb-0.5">
+      <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
         {dates.map((entry) => {
           const { weekday, monthDay } = formatSlateDate(entry.date);
           const active = entry.date === activeDate;
@@ -104,19 +104,25 @@ function DateRail({
               type="button"
               onClick={() => onSelect(entry.date)}
               aria-pressed={active}
-              className={`flex shrink-0 flex-col items-start rounded-[9px] border px-3 py-1.5 text-left transition-colors ${
+              className={`relative flex shrink-0 flex-col items-start overflow-hidden rounded-md border px-3 py-1.5 text-left transition-colors ${
                 active
-                  ? "border-transparent bg-ink text-canvas"
+                  ? "border-transparent bg-league text-league-ink"
                   : "border-line bg-surface text-ink hover:border-line-strong hover:bg-surface-muted/50"
               }`}
             >
+              {active && (
+                <span
+                  className="absolute inset-x-0 top-0 h-[2px] bg-signal"
+                  aria-hidden="true"
+                />
+              )}
               <span className="flex items-baseline gap-1.5">
-                <span className="font-display text-[13px] font-semibold uppercase tracking-[0.06em]">
+                <span className="font-display text-[13px] font-extrabold uppercase tracking-[0.05em]">
                   {weekday}
                 </span>
                 <span
                   className={`text-[10px] ${
-                    active ? "text-canvas/70" : "text-muted"
+                    active ? "text-league-muted" : "text-muted"
                   }`}
                 >
                   {monthDay}
@@ -124,7 +130,7 @@ function DateRail({
               </span>
               <span
                 className={`mt-0.5 text-[9.5px] tabular-nums ${
-                  active ? "text-canvas/60" : "text-muted"
+                  active ? "text-league-muted" : "text-muted"
                 }`}
               >
                 {entry.games} {entry.games === 1 ? "game" : "games"}
@@ -148,7 +154,7 @@ function GameRail({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className="mr-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+      <span className="mr-0.5 text-[9.5px] font-bold uppercase tracking-[0.16em] text-muted">
         Game
       </span>
       {games.map((game) => {
@@ -160,15 +166,15 @@ function GameRail({
             onClick={() => onSelect(game.game_id)}
             aria-pressed={active}
             title={`${game.away_name} at ${game.home_name}`}
-            className={`inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] font-semibold transition-colors ${
+            className={`inline-flex min-h-8 shrink-0 items-center gap-1 rounded-md border px-2 text-[10.5px] font-semibold transition-colors ${
               active
-                ? "border-transparent bg-ink text-canvas"
+                ? "border-transparent bg-court text-white dark:text-[#06101f]"
                 : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink"
             }`}
           >
             <TeamBadge abbr={game.away_team} size="xs" />
             <span>{game.away_team}</span>
-            <span className={active ? "text-canvas/60" : "text-muted"}>@</span>
+            <span className={active ? "text-white/60 dark:text-[#06101f]/60" : "text-muted"}>@</span>
             <TeamBadge abbr={game.home_team} size="xs" />
             <span>{game.home_team}</span>
           </button>
@@ -225,14 +231,14 @@ function MarketCell({
       aria-pressed={Boolean(activeLeg)}
       aria-label={`${player.name} ${market.label} ${direction} ${line}, ${formatPercent(probability, 0)}${bookPrice != null ? ` at ${market.bookmaker} ${bookPrice.toFixed(2)}` : ""}${includeAvailability ? " with DNP counted as a loss" : ""}`}
       title={`${market.label} projection ${market.projection.toFixed(1)} · ${direction} ${line} · ${formatPercent(probability, 1)}${bookPrice != null ? ` · ${market.bookmaker} ${bookPrice.toFixed(2)}` : ""}${disabled ? " · parlay is full" : ""}`}
-      className={`flex min-h-[58px] flex-col rounded-[9px] border px-1.5 py-1.5 text-left transition-colors ${
+      className={`flex min-h-[58px] flex-col rounded-md border px-1.5 py-1.5 text-left transition-colors ${
         activeLeg
-          ? "border-signal bg-signal-soft"
+          ? "border-court bg-court-soft"
           : "border-line bg-surface hover:border-line-strong hover:bg-surface-muted/50"
       } disabled:cursor-not-allowed disabled:opacity-35`}
     >
       <span className="flex items-center justify-between gap-1">
-        <span className="text-[9px] font-semibold uppercase tracking-[0.1em] text-muted">
+        <span className="text-[8.5px] font-bold uppercase tracking-[0.1em] text-muted">
           {STAT_SHORT[stat]}
         </span>
         <span className="flex items-center gap-1">
@@ -243,13 +249,13 @@ function MarketCell({
           )}
           {activeLeg && (
             <span
-              className="h-1.5 w-1.5 shrink-0 rounded-full bg-signal"
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-court"
               aria-hidden="true"
             />
           )}
         </span>
       </span>
-      <span className="mt-0.5 font-display text-[18px] font-semibold leading-none tracking-[-0.01em] tabular-nums text-ink">
+      <span className="stat-value mt-0.5 text-[19px] text-ink">
         {market.projection.toFixed(1)}
       </span>
       <span className="mt-1 flex items-baseline justify-between gap-1 text-[9.5px] tabular-nums text-muted">
@@ -327,11 +333,11 @@ function TeamBlock({
     <section>
       <header className="flex items-center gap-2 border-b border-line bg-surface-muted/45 px-3.5 py-2">
         <TeamBadge abbr={abbr} size="sm" />
-        <span className="font-display text-[13px] font-semibold uppercase tracking-[0.08em] text-ink">
+        <span className="font-display text-[14px] font-extrabold uppercase tracking-[0.06em] text-ink">
           {abbr}
         </span>
         <span className="truncate text-[10.5px] text-muted">{name}</span>
-        <span className="ml-auto shrink-0 text-[10px] tabular-nums text-muted">
+        <span className="ml-auto shrink-0 text-[9.5px] font-semibold uppercase tracking-[0.1em] text-muted">
           {players.length} {players.length === 1 ? "player" : "players"}
         </span>
       </header>
@@ -391,18 +397,18 @@ function ProjectionBoard({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <TeamBadge abbr={game.away_team} size="sm" />
-            <span className="font-display text-[16px] font-semibold leading-none text-ink">
+            <span className="font-display text-[17px] font-extrabold leading-none tracking-[-0.01em] text-ink">
               {game.away_name}
             </span>
-            <span className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-muted">
+            <span className="font-display text-[9px] font-bold uppercase tracking-[0.16em] text-muted">
               at
             </span>
             <TeamBadge abbr={game.home_team} size="sm" />
-            <span className="font-display text-[16px] font-semibold leading-none text-ink">
+            <span className="font-display text-[17px] font-extrabold leading-none tracking-[-0.01em] text-ink">
               {game.home_name}
             </span>
           </div>
-          <p className="mt-1.5 text-[10.5px] text-muted">
+          <p className="mt-1.5 text-[10px] text-muted">
             {weekday}, {monthDay} · {game.players.length} projected players ·{" "}
             {includeAvailability
               ? "DNP counts as a loss"
@@ -413,10 +419,10 @@ function ProjectionBoard({
           </p>
         </div>
         <span
-          className="shrink-0 rounded-full border border-line bg-surface-muted/60 px-2 py-0.5 text-[9.5px] font-medium tabular-nums text-muted"
+          className="shrink-0 rounded border border-line bg-surface-muted/60 px-1.5 py-0.5 font-mono text-[9px] tabular-nums text-muted"
           title={`NBA game ${game.game_id}`}
         >
-          {game.game_id}
+          GAME {game.game_id}
         </span>
       </div>
 
@@ -488,6 +494,9 @@ export function PropsWorkspace({
     queryKey: ["props-slate", dateParam || "default"],
     queryFn: () => getProps(dateParam || undefined),
     retry: false,
+    // Persisting the resolved default date into the URL changes the query key;
+    // keep the loaded slate visible instead of flashing the skeleton.
+    placeholderData: keepPreviousData,
     refetchInterval: 5 * 60_000,
   });
 
@@ -623,17 +632,18 @@ export function PropsWorkspace({
         : "Could not load player projections. Check the API and try again.";
     return (
       <div className="panel p-6">
-        <p className="font-display text-[20px] font-semibold text-ink">
+        <p className="eyebrow">Slate status</p>
+        <p className="font-display mt-2 text-[22px] font-extrabold text-ink">
           Player props unavailable
         </p>
         <p className="mt-1.5 max-w-xl text-[12.5px] leading-5 text-muted">
           {message}
         </p>
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-4 flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => slateQuery.refetch()}
-            className="btn"
+            className="btn btn-primary"
           >
             Try again
           </button>
@@ -662,8 +672,8 @@ export function PropsWorkspace({
 
       {((features?.prop_games ?? null) != null ||
         (features && !features.alternate_lines)) && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] border border-line bg-surface/70 px-3 py-2 text-[10.5px] leading-4 text-muted">
-          <span className="font-semibold text-ink">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-court/20 bg-court-soft px-3 py-2 text-[10.5px] leading-4 text-court">
+          <span className="font-bold uppercase tracking-[0.1em]">
             {user?.plan.name ?? "Current"} plan
           </span>
           {(features?.prop_games ?? null) != null && (
@@ -682,17 +692,18 @@ export function PropsWorkspace({
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[11px] text-muted">
-          <span className="font-display text-[14px] font-semibold tabular-nums text-ink">
+        <p className="flex items-baseline gap-1.5 text-[10.5px] text-muted">
+          <span className="stat-value text-[15px] text-ink">
             {games.length}
-          </span>{" "}
-          {games.length === 1 ? "game" : "games"} ·{" "}
-          <span className="font-display text-[14px] font-semibold tabular-nums text-ink">
+          </span>
+          {games.length === 1 ? "game" : "games"}
+          <span aria-hidden="true">·</span>
+          <span className="stat-value text-[15px] text-ink">
             {totalPlayers}
-          </span>{" "}
+          </span>
           projected players
         </p>
-        <p className="text-[10.5px] text-muted">
+        <p className="text-[10px] text-muted">
           Tap a market to add it. Prices are model probabilities, not book
           quotes.
         </p>
@@ -724,7 +735,7 @@ export function PropsWorkspace({
           )}
         </div>
 
-        <div id="parlay-slip" className="scroll-mt-24 xl:sticky xl:top-[76px]">
+        <div id="parlay-slip" className="scroll-mt-40 xl:sticky xl:top-[148px]">
           {parlayEnabled ? (
             <ParlaySlip
               slate={slate}
@@ -759,12 +770,17 @@ export function PropsWorkspace({
       {validLegs.length > 0 && (
         <a
           href="#parlay-slip"
-          className="fixed inset-x-4 bottom-4 z-40 flex items-center justify-between gap-3 rounded-full border border-line bg-ink px-4 py-3 text-canvas shadow-[0_18px_40px_-18px_rgb(0_0_0/0.5)] xl:hidden"
+          className="fixed inset-x-4 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 flex items-center justify-between gap-3 rounded-lg bg-league px-4 py-3 text-league-ink shadow-[0_18px_40px_-18px_rgb(0_0_0/0.6)] xl:hidden"
         >
           <span className="text-[11.5px] font-semibold">
             {validLegs.length} {validLegs.length === 1 ? "leg" : "legs"} in slip
           </span>
-          <span className="text-[11px] font-medium">Review slip →</span>
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-signal">
+            Review slip
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M9 18l6-6-6-6" />
+            </svg>
+          </span>
         </a>
       )}
     </div>

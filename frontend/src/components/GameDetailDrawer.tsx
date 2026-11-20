@@ -61,23 +61,23 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
             aria-modal="true"
             aria-labelledby="game-detail-title"
             tabIndex={-1}
-            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col overflow-y-auto border-l border-line bg-surface shadow-[-24px_0_70px_-40px_rgb(21_23_20/0.45)] outline-none sm:rounded-l-[20px]"
+            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col overflow-y-auto border-l border-line bg-surface shadow-[-24px_0_70px_-40px_rgb(0_0_0/0.55)] outline-none sm:rounded-l-xl"
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", damping: 32, stiffness: 340 }}
           >
             <div
-              className="h-1 w-full shrink-0 sm:rounded-tl-[20px]"
+              className="h-1 w-full shrink-0"
               style={{
                 background: `linear-gradient(to right, ${away.primary} 0%, ${away.primary} 50%, ${home.primary} 50%, ${home.primary} 100%)`,
               }}
               aria-hidden="true"
             />
 
-            <div className="flex items-start justify-between gap-4 px-5 pb-5 pt-4">
+            <div className="flex items-start justify-between gap-4 px-5 pb-4 pt-4">
               <div className="min-w-0">
-                <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+                <p className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
                   {new Date(`${game.date}T12:00:00Z`).toLocaleDateString("en-US", {
                     weekday: "long",
                     month: "long",
@@ -87,7 +87,7 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
                 </p>
                 <h2
                   id="game-detail-title"
-                  className="mt-1.5 font-display text-[24px] font-semibold leading-[1.05] tracking-[-0.01em] text-ink"
+                  className="mt-1.5 font-display text-[26px] font-extrabold leading-[1.02] tracking-[-0.01em] text-ink"
                 >
                   {away.name} at {home.name}
                 </h2>
@@ -96,7 +96,7 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
                 type="button"
                 onClick={onClose}
                 aria-label="Close"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] border border-line bg-surface text-muted transition-colors hover:border-line-strong hover:bg-surface-muted hover:text-ink"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-muted transition-colors hover:border-line-strong hover:bg-surface-muted hover:text-ink"
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                   <path d="M18 6L6 18M6 6l12 12" />
@@ -105,52 +105,56 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
             </div>
 
             <div className="px-5 pb-6">
-              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-[16px] border border-line bg-surface-muted/40 p-4">
-                <div className="flex min-w-0 flex-col items-center gap-2 text-center">
-                  <TeamBadge abbr={game.away_team} size="lg" />
-                  <span className="w-full truncate text-[13px] font-medium text-ink">
-                    {away.name}
-                  </span>
-                  {hasScore && (
-                    <span
-                      className={`font-display text-[34px] leading-none tabular-nums ${
-                        awayWon
-                          ? "font-semibold text-ink"
-                          : "font-medium text-muted"
-                      }`}
-                    >
-                      {game.away_points}
+              <div className="relative overflow-hidden rounded-lg bg-league p-4 text-league-ink">
+                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+                  <div className="flex min-w-0 flex-col items-center gap-2 text-center">
+                    <TeamBadge abbr={game.away_team} size="lg" />
+                    <span className="font-display text-[20px] font-extrabold leading-none tracking-[0.01em]">
+                      {game.away_team}
                     </span>
-                  )}
-                </div>
-                <span className="font-display text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">
-                  at
-                </span>
-                <div className="flex min-w-0 flex-col items-center gap-2 text-center">
-                  <TeamBadge abbr={game.home_team} size="lg" />
-                  <span className="w-full truncate text-[13px] font-medium text-ink">
-                    {home.name}
-                  </span>
-                  {hasScore && (
-                    <span
-                      className={`font-display text-[34px] leading-none tabular-nums ${
-                        homeWon
-                          ? "font-semibold text-ink"
-                          : "font-medium text-muted"
-                      }`}
-                    >
-                      {game.home_points}
+                    <span className="w-full truncate text-[10.5px] text-league-muted">
+                      {away.name}
                     </span>
-                  )}
+                    {hasScore && (
+                      <span
+                        className={`stat-value text-[38px] ${
+                          awayWon ? "text-league-ink" : "text-league-muted"
+                        }`}
+                      >
+                        {game.away_points}
+                      </span>
+                    )}
+                  </div>
+                  <span className="font-display text-[10px] font-bold uppercase tracking-[0.16em] text-league-muted">
+                    at
+                  </span>
+                  <div className="flex min-w-0 flex-col items-center gap-2 text-center">
+                    <TeamBadge abbr={game.home_team} size="lg" />
+                    <span className="font-display text-[20px] font-extrabold leading-none tracking-[0.01em]">
+                      {game.home_team}
+                    </span>
+                    <span className="w-full truncate text-[10.5px] text-league-muted">
+                      {home.name}
+                    </span>
+                    {hasScore && (
+                      <span
+                        className={`stat-value text-[38px] ${
+                          homeWon ? "text-league-ink" : "text-league-muted"
+                        }`}
+                      >
+                        {game.home_points}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
 
             <div className="px-5 pb-8">
-              <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
+              <h3 className="mb-2 text-[9.5px] font-bold uppercase tracking-[0.16em] text-muted">
                 Game ledger
               </h3>
-              <div className="divide-y divide-line rounded-[14px] border border-line bg-surface">
+              <div className="divide-y divide-line rounded-lg border border-line bg-surface">
                 <Row
                   label="Status"
                   value={
