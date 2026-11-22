@@ -3,6 +3,7 @@ import type {
   AccountSession,
   AdminAccount,
   AdminAccountDetail,
+  AdminSystemHealth,
   AuditEvent,
   AuthResponse,
   Game,
@@ -316,6 +317,23 @@ export async function getAdminUsers(
 
 export async function getAdminUser(id: number): Promise<AdminAccountDetail> {
   return apiJson<AdminAccountDetail>(`/api/v1/admin/users/${id}`);
+}
+
+export async function getAdminHealth(): Promise<AdminSystemHealth> {
+  return apiJson<AdminSystemHealth>("/api/v1/admin/health");
+}
+
+export async function updateAdminUserNotes(
+  id: number,
+  notes: string
+): Promise<{ user: Account; notes: string }> {
+  return apiJson<{ user: Account; notes: string }>(
+    `/api/v1/admin/users/${id}/notes`,
+    {
+      method: "PATCH",
+      ...jsonBody({ notes }),
+    }
+  );
 }
 
 export interface CreateAccountInput {

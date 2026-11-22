@@ -10,7 +10,15 @@ from sqlalchemy.orm import Session, aliased
 from app.api.deps import require_admin
 from app.core.security import ensure_utc
 from app.db.session import get_db
-from app.models.auth import AuditEvent, Entitlement, Plan, User, UserSession
+from app.models.auth import (
+    AuditEvent,
+    Entitlement,
+    Invite,
+    Plan,
+    User,
+    UserSession,
+)
+from app.services.admin_health import get_admin_health
 from app.services.auth import (
     client_ip,
     create_invite,
@@ -53,6 +61,10 @@ class PlanChangeRequest(BaseModel):
 
 class SuspendRequest(BaseModel):
     reason: str = ""
+
+
+class NotesUpdateRequest(BaseModel):
+    notes: str = Field(default="", max_length=4000)
 
 
 def _plan_dict(plan: Plan) -> dict:
@@ -232,9 +244,38 @@ def get_user(
         .scalars()
         .all()
     )
+    actor = aliased(User)
+    audit_rows = db.execute(
+        select(AuditEvent, actor.email.label("actor_email"))
+        .outerjoin(actor, AuditEvent.actor_user_id == actor.id)
+        .where(AuditEvent.target_user_id == user.id)
+        .order_by(AuditEvent.created_at.desc())
+        .limit(30)
+    ).all()
+    entitlement_rows = db.execute(
+        select(Entitlement, Plan)
+        .outerjoin(Plan, Entitlement.plan_id == Plan.id)
+        .where(Entitlement.user_id == user.id)
+        .order_by(Entitlement.created_at.desc())
+        .limit(20)
+    ).all()
+    invites = (
+        db.execute(
+            select(Invite)
+            .where(Invite.user_id == user.id)
+            .order_by(Invite.created_at.desc())
+            .limit(5)
+        )
+        .scalars()
+        .all()
+    )
+    created_by = db.get(User, user.created_by_id) if user.created_by_id else None
+
     return {
         **user_payload(user),
         "notes": user.notes,
+        "created_by": created_by.email if created_by else None,
+        "active_sessions": len(sessions),
         "sessions": [
             {
                 "id": row.id,
@@ -246,7 +287,75 @@ def get_user(
             }
             for row in sessions
         ],
+        "events": [
+            {
+                "id": event.id,
+                "action": event.action,
+                "actor": actor_email,
+                "details": event.details,
+                "ip": event.ip,
+                "created_at": event.created_at,
+            }
+            for event, actor_email in audit_rows
+        ],
+        "entitlements": [
+            {
+                "id": entitlement.id,
+                "plan_key": plan.key if plan else None,
+                "plan_name": plan.name if plan else "No plan",
+                "starts_at": entitlement.starts_at,
+                "ends_at": entitlement.ends_at,
+                "source": entitlement.source,
+                "notes": entitlement.notes,
+                "amount_paid_cents": entitlement.amount_paid_cents,
+                "created_at": entitlement.created_at,
+            }
+            for entitlement, plan in entitlement_rows
+        ],
+        "invites": [
+            {
+                "id": invite.id,
+                "purpose": invite.purpose,
+                "created_at": invite.created_at,
+                "expires_at": invite.expires_at,
+                "used_at": invite.used_at,
+            }
+            for invite in invites
+        ],
     }
+
+
+@router.patch("/admin/users/{user_id}/notes")
+def update_notes(
+    user_id: int,
+    payload: NotesUpdateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+) -> dict:
+    user = _get_user(db, user_id)
+    notes = payload.notes.strip()
+    user.notes = notes
+    record_audit(
+        db,
+        actor_user_id=admin.id,
+        target_user_id=user.id,
+        action="user_notes_updated",
+        details={"has_notes": bool(notes)},
+        ip=client_ip(request),
+    )
+    db.commit()
+    db.refresh(user)
+    return {"user": user_payload(user), "notes": user.notes}
+
+
+@router.get("/admin/health")
+def admin_health(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> dict:
+    """Freshness of the slate, odds sync, scheduler, and model artifacts."""
+    return get_admin_health(db)
 
 
 @router.post("/admin/users/{user_id}/extend")

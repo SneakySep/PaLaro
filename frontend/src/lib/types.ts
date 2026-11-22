@@ -305,8 +305,32 @@ export interface AdminSession {
   user_agent: string | null;
 }
 
+export interface AdminEntitlement {
+  id: number;
+  plan_key: string | null;
+  plan_name: string;
+  starts_at: string;
+  ends_at: string | null;
+  source: string;
+  notes: string;
+  amount_paid_cents: number | null;
+  created_at: string;
+}
+
+export interface AdminInvite {
+  id: number;
+  purpose: string;
+  created_at: string;
+  expires_at: string;
+  used_at: string | null;
+}
+
 export interface AdminAccountDetail extends AdminAccount {
+  created_by: string | null;
   sessions: AdminSession[];
+  events: AuditEvent[];
+  entitlements: AdminEntitlement[];
+  invites: AdminInvite[];
 }
 
 export interface InviteResponse {
@@ -323,4 +347,84 @@ export interface AuditEvent {
   details: Record<string, unknown>;
   ip: string | null;
   created_at: string;
+}
+
+export type AdminHealthStatus = "ok" | "warning" | "error";
+
+export interface AdminHealthCheck {
+  status: AdminHealthStatus;
+  detail: string;
+}
+
+export interface AdminScoreboardHealth extends AdminHealthCheck {
+  today_games: number;
+  upcoming_games: number;
+  next_game_date: string | null;
+  last_final_date: string | null;
+  finals_last_7_days: number;
+  unfinished_past: number;
+  horizon_days: number;
+}
+
+export interface AdminOddsHealth extends AdminHealthCheck {
+  generated_at: string | null;
+  age_hours: number | null;
+  quotes: number;
+  stored: number;
+  events_with_quotes: number;
+  unmatched_games: number;
+  unmatched_players: number;
+  quota_remaining: number | null;
+  quota_used: number | null;
+}
+
+export interface AdminSchedulerHealth extends AdminHealthCheck {
+  result: "ok" | "failed" | "running" | "unknown";
+  last_started_at: string | null;
+  last_finished_at: string | null;
+  last_error: string | null;
+  scoreboard_updates: number | null;
+  odds_updates: number | null;
+}
+
+export interface AdminGameModelHealth {
+  version: string | null;
+  trained_at: string | null;
+  age_days: number | null;
+  accuracy: number | null;
+  log_loss: number | null;
+  roc_auc: number | null;
+}
+
+export interface AdminPlayerModelHealth {
+  version: string | null;
+  trained_at: string | null;
+  age_days: number | null;
+  availability_roc_auc: number | null;
+  points_mae: number | null;
+}
+
+export interface AdminModelsHealth extends AdminHealthCheck {
+  game: AdminGameModelHealth;
+  player: AdminPlayerModelHealth;
+}
+
+export interface AdminAccountHealth {
+  total: number;
+  active: number;
+  pending: number;
+  scheduled: number;
+  expiring_7d: number;
+  expired: number;
+  suspended: number;
+}
+
+export interface AdminSystemHealth {
+  generated_at: string;
+  overall: AdminHealthStatus;
+  scoreboard: AdminScoreboardHealth;
+  odds: AdminOddsHealth;
+  scheduler: AdminSchedulerHealth;
+  models: AdminModelsHealth;
+  accounts: AdminAccountHealth;
 }

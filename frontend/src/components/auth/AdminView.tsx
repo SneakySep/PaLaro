@@ -25,6 +25,8 @@ import type {
 import { useAuth } from "./AuthProvider";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { StatusPill } from "@/components/ui/StatusPill";
+import { AdminHealthPanel } from "@/components/admin/AdminHealthPanel";
+import { AdminUserDrawer } from "@/components/admin/AdminUserDrawer";
 
 function formatDate(value: string | null): string {
   if (!value) return "—";
@@ -99,6 +101,7 @@ export function AdminView() {
   const [invite, setInvite] = useState<InviteLink | null>(null);
   const [copied, setCopied] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
 
   const plansQuery = useQuery({
     queryKey: ["admin", "plans"],
@@ -121,6 +124,7 @@ export function AdminView() {
       queryClient.invalidateQueries({ queryKey: ["admin", "users"] }),
       queryClient.invalidateQueries({ queryKey: ["admin", "audit"] }),
       queryClient.invalidateQueries({ queryKey: ["admin", "plans"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin", "health"] }),
     ]);
   };
 
@@ -307,6 +311,8 @@ export function AdminView() {
             </div>
           </section>
         )}
+
+        <AdminHealthPanel />
 
         <div className="mt-6 grid gap-5 xl:grid-cols-[360px_minmax(0,1fr)] xl:items-start">
           <div className="flex flex-col gap-5">
@@ -524,9 +530,13 @@ export function AdminView() {
                             <td className="px-4 py-3">
                               <div className="flex flex-col gap-1">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="text-[11.5px] font-semibold text-ink">
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedUserId(account.id)}
+                                    className="text-left text-[11.5px] font-semibold text-ink underline-offset-2 hover:text-court hover:underline"
+                                  >
                                     {account.name || account.email}
-                                  </span>
+                                  </button>
                                   <StatusPill status={account.status} />
                                   {account.role === "admin" && (
                                     <span className="rounded-full border border-line px-1.5 py-0.5 text-[8.5px] font-semibold uppercase tracking-[0.08em] text-muted">
@@ -621,6 +631,13 @@ export function AdminView() {
                             </td>
                             <td className="px-3 py-3">
                               <div className="flex flex-wrap gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedUserId(account.id)}
+                                  className="btn min-h-7 px-2 text-[9.5px]"
+                                >
+                                  Details
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -745,6 +762,14 @@ export function AdminView() {
                 </div>
               ))}
             </section>
+
+        <AdminUserDrawer
+          userId={selectedUserId}
+          plans={plans}
+          currentUserId={user?.id}
+          onClose={() => setSelectedUserId(null)}
+          onChanged={refreshAdmin}
+        />
       </main>
     </div>
   );

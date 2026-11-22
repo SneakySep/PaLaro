@@ -211,6 +211,10 @@ def test_regular_users_cannot_reach_admin_routes(client, db_session) -> None:
     assert response.status_code == 403
     assert response.json()["detail"]["code"] == "admin_required"
 
+    health = client.get("/api/v1/admin/health")
+    assert health.status_code == 403
+    assert health.json()["detail"]["code"] == "admin_required"
+
 
 def test_admin_mutations_require_csrf(client, db_session) -> None:
     _user(db_session, "admin@example.com", role="admin")
@@ -303,6 +307,94 @@ def test_admin_can_manage_the_full_account_lifecycle(client, db_session) -> None
     )
     assert blocked.status_code == 400
     assert blocked.json()["detail"]["code"] == "cannot_suspend_self"
+
+
+def test_admin_user_detail_includes_history_and_editable_notes(
+    client, db_session
+) -> None:
+    _user(db_session, "admin@example.com", role="admin")
+    assert _login(client, "admin@example.com").status_code == 200
+
+    created = client.post(
+        "/api/v1/admin/users",
+        json={
+            "email": "buyer@example.com",
+            "name": "Buyer",
+            "plan_key": "starter",
+            "days": 14,
+            "notes": "Initial note",
+        },
+        headers=_csrf(client),
+    )
+    assert created.status_code == 200
+    user_id = created.json()["user"]["id"]
+
+    changed = client.post(
+        f"/api/v1/admin/users/{user_id}/plan",
+        json={"plan_key": "elite"},
+        headers=_csrf(client),
+    )
+    assert changed.status_code == 200
+
+    detail = client.get(f"/api/v1/admin/users/{user_id}")
+    assert detail.status_code == 200
+    body = detail.json()
+    assert body["created_by"] == "admin@example.com"
+    assert body["active_sessions"] == 0
+    actions = {event["action"] for event in body["events"]}
+    assert {"user_created", "plan_changed"} <= actions
+    assert {entry["plan_key"] for entry in body["entitlements"]} >= {
+        "starter",
+        "elite",
+    }
+    assert body["invites"]
+    assert body["invites"][0]["used_at"] is None
+
+    notes = client.patch(
+        f"/api/v1/admin/users/{user_id}/notes",
+        json={"notes": "Paid by bank transfer"},
+        headers=_csrf(client),
+    )
+    assert notes.status_code == 200
+    assert notes.json()["notes"] == "Paid by bank transfer"
+
+    refreshed = client.get(f"/api/v1/admin/users/{user_id}")
+    assert refreshed.status_code == 200
+    refreshed_body = refreshed.json()
+    assert refreshed_body["notes"] == "Paid by bank transfer"
+    assert "user_notes_updated" in {
+        event["action"] for event in refreshed_body["events"]
+    }
+
+
+def test_admin_health_reports_pipeline_state_and_missing_files(
+    client, db_session, monkeypatch, tmp_path
+) -> None:
+    from app.services import admin_health
+
+    _user(db_session, "admin@example.com", role="admin")
+    assert _login(client, "admin@example.com").status_code == 200
+
+    response = client.get("/api/v1/admin/health")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["overall"] in {"ok", "warning", "error"}
+    assert {
+        "scoreboard",
+        "odds",
+        "scheduler",
+        "models",
+        "accounts",
+    } <= set(body)
+    assert body["accounts"]["total"] >= 1
+    assert body["scoreboard"]["horizon_days"] >= 1
+
+    monkeypatch.setattr(admin_health, "REPORT_DIR", tmp_path)
+    missing = client.get("/api/v1/admin/health")
+    assert missing.status_code == 200
+    missing_body = missing.json()
+    assert missing_body["odds"]["status"] == "error"
+    assert missing_body["scheduler"]["status"] == "warning"
 
 
 def test_starters_are_gated_out_of_archive_and_parlay(client, db_session) -> None:
