@@ -87,6 +87,7 @@ export function AccountView({
   const [twoFactorMessage, setTwoFactorMessage] = useState<string | null>(
     null
   );
+  const [secretCopied, setSecretCopied] = useState(false);
   const [disablePassword, setDisablePassword] = useState("");
   const [disableCode, setDisableCode] = useState("");
   const [billingError, setBillingError] = useState<string | null>(null);
@@ -143,6 +144,7 @@ export function AccountView({
       setTwoFactorCode("");
       setTwoFactorError(null);
       setTwoFactorMessage(null);
+      setSecretCopied(false);
     },
     onError: (error) => {
       setTwoFactorMessage(null);
@@ -161,6 +163,7 @@ export function AccountView({
       setTwoFactorSetup(null);
       setTwoFactorCode("");
       setTwoFactorError(null);
+      setSecretCopied(false);
       setTwoFactorMessage(
         "Two-factor authentication is enabled. Keep your recovery access safe."
       );
@@ -484,7 +487,10 @@ export function AccountView({
                 </div>
               )}
               {passwordMessage && (
-                <div className="mt-3 rounded-lg border border-positive/25 bg-positive-soft px-2.5 py-2 text-[11px] leading-4 text-positive">
+                <div
+                  role="status"
+                  className="mt-3 rounded-lg border border-positive/25 bg-positive-soft px-2.5 py-2 text-[11px] leading-4 text-positive"
+                >
                   {passwordMessage}
                 </div>
               )}
@@ -579,7 +585,10 @@ export function AccountView({
                 </div>
               )}
               {twoFactorMessage && (
-                <div className="mt-3 rounded-lg border border-positive/25 bg-positive-soft px-2.5 py-2 text-[11px] leading-4 text-positive">
+                <div
+                  role="status"
+                  className="mt-3 rounded-lg border border-positive/25 bg-positive-soft px-2.5 py-2 text-[11px] leading-4 text-positive"
+                >
                   {twoFactorMessage}
                 </div>
               )}
@@ -612,6 +621,7 @@ export function AccountView({
                       autoComplete="current-password"
                       required
                       placeholder="Current password"
+                      aria-label="Current password"
                       className="control w-full"
                     />
                     <input
@@ -625,6 +635,7 @@ export function AccountView({
                       }
                       required
                       placeholder="Six-digit code"
+                      aria-label="Six-digit authentication code"
                       className="control w-full text-center font-mono tracking-[0.3em]"
                     />
                     <button
@@ -646,12 +657,33 @@ export function AccountView({
                   <p className="text-[10.5px] leading-5 text-ink">
                     1. Add PaLaro to your authenticator app with this secret.
                   </p>
-                  <p className="mt-2 break-all rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[11px] leading-5 text-ink">
-                    {twoFactorSetup.secret}
+                  <p className="mt-2 flex flex-wrap items-center gap-2">
+                    <span className="break-all rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[11px] leading-5 text-ink">
+                      {twoFactorSetup.secret}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard
+                          .writeText(twoFactorSetup.secret)
+                          .then(() => setSecretCopied(true))
+                          .catch(() =>
+                            setTwoFactorError(
+                              "Could not copy automatically. Select the secret and copy it manually."
+                            )
+                          );
+                      }}
+                      className="btn min-h-11 px-3 text-[10px] lg:min-h-7"
+                    >
+                      {secretCopied ? "Copied" : "Copy secret"}
+                    </button>
                   </p>
-                  <p className="mt-2 break-all text-[9px] leading-4 text-muted">
-                    {twoFactorSetup.otpauth_uri}
-                  </p>
+                  <a
+                    href={twoFactorSetup.otpauth_uri}
+                    className="text-link mt-2 block break-all text-[10px] leading-4"
+                  >
+                    Open in your authenticator app
+                  </a>
                   <p className="mt-3 text-[10.5px] leading-5 text-ink">
                     2. Enter the current six-digit code to finish.
                   </p>
@@ -666,6 +698,7 @@ export function AccountView({
                     }
                     autoFocus
                     placeholder="123456"
+                    aria-label="Six-digit authentication code"
                     className="control mt-1.5 w-full text-center font-mono tracking-[0.3em]"
                   />
                   <div className="mt-2 flex gap-2">
@@ -687,6 +720,7 @@ export function AccountView({
                       onClick={() => {
                         setTwoFactorSetup(null);
                         setTwoFactorCode("");
+                        setSecretCopied(false);
                       }}
                       className="btn btn-ghost"
                     >

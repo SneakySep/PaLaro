@@ -119,7 +119,7 @@ export function CommandPalette({ teams }: CommandPaletteProps) {
         aria-label="Search teams"
         aria-haspopup="dialog"
         aria-expanded={open}
-        className="inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[11px] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"
+        className="inline-flex h-11 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[11px] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink lg:h-9"
       >
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
           <circle cx="11" cy="11" r="7" />
@@ -148,7 +148,7 @@ export function CommandPalette({ teams }: CommandPaletteProps) {
               aria-modal="true"
               aria-label="Search teams"
               tabIndex={-1}
-              className="fixed left-1/2 top-[12%] z-50 w-[calc(100%-2rem)] max-w-lg overflow-hidden rounded-xl border border-line bg-surface shadow-[0_40px_90px_-42px_rgb(0_0_0/0.6)] outline-none"
+              className="fixed left-1/2 top-[12%] z-50 max-h-[calc(100svh-3rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-xl border border-line bg-surface shadow-[0_40px_90px_-42px_rgb(0_0_0/0.6)] outline-none"
               initial={{ opacity: 0, y: -10, scale: 0.98, x: "-50%" }}
               animate={{ opacity: 1, y: 0, scale: 1, x: "-50%" }}
               exit={{ opacity: 0, y: -8, scale: 0.98, x: "-50%" }}
@@ -172,6 +172,7 @@ export function CommandPalette({ teams }: CommandPaletteProps) {
                       activeId ? `command-palette-${activeId}` : undefined
                     }
                     aria-autocomplete="list"
+                    aria-label="Search teams"
                     autoComplete="off"
                     spellCheck={false}
                     placeholder="Search teams by name or abbreviation…"

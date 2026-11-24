@@ -223,7 +223,7 @@ function DrawerHeader({
         type="button"
         onClick={onClose}
         aria-label="Close"
-        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-muted transition-colors hover:border-line-strong hover:bg-surface-muted hover:text-ink"
+        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-muted transition-colors hover:border-line-strong hover:bg-surface-muted hover:text-ink lg:h-9 lg:w-9"
       >
         <svg
           width="16"
@@ -440,14 +440,14 @@ function DrawerBody({
             <button
               type="button"
               onClick={copyInvite}
-              className="btn min-h-7 px-2 text-[9.5px]"
+              className="btn min-h-11 px-2 text-[9.5px] lg:min-h-7"
             >
               {copied ? "Copied" : "Copy link"}
             </button>
             <button
               type="button"
               onClick={() => setInvite(null)}
-              className="btn btn-ghost min-h-7 px-2 text-[9.5px]"
+              className="btn btn-ghost min-h-11 px-2 text-[9.5px] lg:min-h-7"
             >
               Dismiss
             </button>
@@ -462,7 +462,7 @@ function DrawerBody({
             type="button"
             onClick={() => actionMutation.mutate({ kind: "extend" })}
             disabled={busy}
-            className="btn btn-primary min-h-8 px-2.5 text-[10px]"
+            className="btn btn-primary min-h-11 px-2.5 text-[10px] lg:min-h-8"
           >
             Extend +30 days
           </button>
@@ -470,7 +470,7 @@ function DrawerBody({
             type="button"
             onClick={() => actionMutation.mutate({ kind: "invite" })}
             disabled={busy}
-            className="btn min-h-8 px-2.5 text-[10px]"
+            className="btn min-h-11 px-2.5 text-[10px] lg:min-h-8"
           >
             New invite
           </button>
@@ -478,7 +478,7 @@ function DrawerBody({
             type="button"
             onClick={resetPassword}
             disabled={busy}
-            className="btn min-h-8 px-2.5 text-[10px]"
+            className="btn min-h-11 px-2.5 text-[10px] lg:min-h-8"
           >
             Reset password
           </button>
@@ -486,7 +486,7 @@ function DrawerBody({
             type="button"
             onClick={revokeSessions}
             disabled={busy}
-            className="btn min-h-8 px-2.5 text-[10px]"
+            className="btn min-h-11 px-2.5 text-[10px] lg:min-h-8"
           >
             Revoke sessions
           </button>
@@ -495,7 +495,7 @@ function DrawerBody({
               type="button"
               onClick={() => actionMutation.mutate({ kind: "reactivate" })}
               disabled={busy}
-              className="btn min-h-8 px-2.5 text-[10px]"
+              className="btn min-h-11 px-2.5 text-[10px] lg:min-h-8"
             >
               Reactivate
             </button>
@@ -509,7 +509,7 @@ function DrawerBody({
                   ? "You cannot suspend your own account"
                   : undefined
               }
-              className="btn min-h-8 border-signal/25 px-2.5 text-[10px] text-signal hover:bg-signal-soft disabled:opacity-35"
+              className="btn min-h-11 border-signal/25 px-2.5 text-[10px] text-signal hover:bg-signal-soft disabled:opacity-35 lg:min-h-8"
             >
               Suspend
             </button>
@@ -524,7 +524,7 @@ function DrawerBody({
             <select
               value={planKey}
               onChange={(event) => setPlanKey(event.target.value)}
-              className="control select-control min-h-8 w-full text-[10.5px]"
+              className="control select-control min-h-11 w-full text-base sm:min-h-8 sm:text-[10.5px]"
             >
               {plans.map((plan) => (
                 <option key={plan.key} value={plan.key}>
@@ -539,7 +539,7 @@ function DrawerBody({
               actionMutation.mutate({ kind: "plan", planKey })
             }
             disabled={busy || !planKey || planKey === detail.plan.key}
-            className="btn min-h-8 px-2.5 text-[10px]"
+            className="btn min-h-11 px-2.5 text-[10px] lg:min-h-8"
           >
             Apply plan
           </button>
@@ -550,7 +550,7 @@ function DrawerBody({
         <div className="flex items-center justify-between gap-3">
           <SectionTitle>Internal notes</SectionTitle>
           {notesSaved && (
-            <span className="text-[9px] font-semibold text-positive">Saved</span>
+            <span role="status" className="text-[9px] font-semibold text-positive">Saved</span>
           )}
         </div>
         <textarea
@@ -562,7 +562,8 @@ function DrawerBody({
           rows={3}
           maxLength={4000}
           placeholder="Payment reference, support context, special terms…"
-          className="control w-full resize-y py-2 text-[11px]"
+          className="control w-full resize-y py-2 text-base sm:text-[11px]"
+          aria-label="Internal notes"
         />
         <div className="mt-1.5 flex items-center justify-between gap-2">
           <span className="text-[9px] text-muted">Visible to admins only.</span>
@@ -570,7 +571,7 @@ function DrawerBody({
             type="button"
             onClick={() => notesMutation.mutate()}
             disabled={notesMutation.isPending || notes.trim() === detail.notes}
-            className="btn min-h-7 px-2 text-[9.5px]"
+            className="btn min-h-11 px-2 text-[9.5px] lg:min-h-7"
           >
             {notesMutation.isPending ? "Saving…" : "Save notes"}
           </button>
@@ -773,7 +774,7 @@ export function AdminUserDrawer({
                   <button
                     type="button"
                     onClick={() => void detailQuery.refetch()}
-                    className="btn mt-3 min-h-8 px-2.5 text-[10px]"
+                    className="btn mt-3 min-h-11 px-2.5 text-[10px] lg:min-h-8"
                   >
                     Try again
                   </button>

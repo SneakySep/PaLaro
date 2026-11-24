@@ -48,7 +48,7 @@ function NavLinks({ mobile = false }: { mobile?: boolean }) {
   if (mobile) return null;
 
   return (
-    <nav aria-label="Primary" className="hidden h-16 items-center md:flex">
+    <nav aria-label="Primary" className="hidden h-16 items-center lg:flex">
       {NAV.map((item) => {
         const active = item.match(pathname, tab);
         return (
@@ -76,7 +76,7 @@ function NavLinks({ mobile = false }: { mobile?: boolean }) {
 
 function NavFallback() {
   return (
-    <div className="hidden h-16 items-center gap-1 md:flex" aria-hidden="true">
+    <div className="hidden h-16 items-center gap-1 lg:flex" aria-hidden="true">
       {NAV.map((item) => (
         <span key={item.href} className="px-3 text-[12.5px] text-muted lg:px-4">
           {item.label}

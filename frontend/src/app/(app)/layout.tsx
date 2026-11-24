@@ -11,8 +11,19 @@ export default function AppLayout({
   return (
     <AuthGate>
       <div className="flex min-h-svh flex-1 flex-col bg-canvas">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-lg focus:bg-surface focus:px-3 focus:py-2 focus:text-[12px] focus:font-semibold focus:text-ink focus:shadow-lg"
+        >
+          Skip to content
+        </a>
         <SiteHeader />
-        <div className="flex flex-1 flex-col pb-16 md:pb-0">{children}</div>
+        <div
+          id="main-content"
+          className="flex flex-1 flex-col pb-16 lg:pb-0"
+        >
+          {children}
+        </div>
         <MobileTabBar />
         <OnboardingTour />
       </div>

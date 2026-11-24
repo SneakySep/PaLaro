@@ -315,7 +315,10 @@ export function AdminView() {
         )}
 
         {invite && (
-          <section className="mt-5 rounded-lg border border-signal/25 bg-signal-soft p-4">
+          <section
+            role="status"
+            className="mt-5 rounded-lg border border-signal/25 bg-signal-soft p-4"
+          >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-signal">
@@ -526,7 +529,8 @@ export function AdminView() {
                       value={search}
                       onChange={(event) => setSearch(event.target.value)}
                       placeholder="Search email or name…"
-                      className="control w-56"
+                      aria-label="Search accounts"
+                      className="control w-full sm:w-56"
                     />
                     <select
                       value={statusFilter}
@@ -567,7 +571,7 @@ export function AdminView() {
                     No accounts match this filter.
                   </p>
                 ) : (
-                  <div className="overflow-x-auto">
+                  <div className="hidden overflow-x-auto lg:block">
                     <table className="w-full min-w-[900px] border-collapse text-left">
                       <thead>
                         <tr className="border-b border-line bg-surface-muted/35 text-[9px] font-bold uppercase tracking-[0.12em] text-muted">
@@ -621,7 +625,7 @@ export function AdminView() {
                                 }
                                 disabled={actionMutation.isPending}
                                 aria-label={`Plan for ${account.email}`}
-                                className="control select-control min-h-8 w-full max-w-[118px] text-[10.5px]"
+                                className="control select-control min-h-9 w-full max-w-[118px] text-base sm:text-[10.5px]"
                               >
                                 {plans.map((plan) => (
                                   <option key={plan.key} value={plan.key}>
@@ -691,7 +695,7 @@ export function AdminView() {
                                 <button
                                   type="button"
                                   onClick={() => setSelectedUserId(account.id)}
-                                  className="btn min-h-7 px-2 text-[9.5px]"
+                                  className="btn min-h-9 px-2 text-[9.5px]"
                                 >
                                   Details
                                 </button>
@@ -704,7 +708,7 @@ export function AdminView() {
                                     })
                                   }
                                   disabled={actionMutation.isPending}
-                                  className="btn min-h-7 px-2 text-[9.5px]"
+                                  className="btn min-h-9 px-2 text-[9.5px]"
                                 >
                                   New invite
                                 </button>
@@ -723,7 +727,7 @@ export function AdminView() {
                                     }
                                   }}
                                   disabled={actionMutation.isPending}
-                                  className="btn min-h-7 px-2 text-[9.5px]"
+                                  className="btn min-h-9 px-2 text-[9.5px]"
                                 >
                                   Reset password
                                 </button>
@@ -737,7 +741,7 @@ export function AdminView() {
                                       })
                                     }
                                     disabled={actionMutation.isPending}
-                                    className="btn min-h-7 px-2 text-[9.5px]"
+                                    className="btn min-h-9 px-2 text-[9.5px]"
                                   >
                                     Reactivate
                                   </button>
@@ -783,6 +787,45 @@ export function AdminView() {
                     </table>
                   </div>
                 )}
+
+                {!usersQuery.isLoading &&
+                  !usersQuery.isError &&
+                  users.length > 0 && (
+                    <ul className="divide-y divide-line lg:hidden">
+                      {users.map((account) => (
+                        <li key={account.id} className="p-4">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="truncate text-[13px] font-semibold text-ink">
+                                  {account.name || account.email}
+                                </p>
+                                <StatusPill status={account.status} />
+                              </div>
+                              <p className="mt-0.5 truncate text-[11px] text-muted">
+                                {account.email}
+                              </p>
+                              <p className="mt-1 text-[10.5px] text-muted">
+                                {account.plan.name} ·{" "}
+                                {account.days_remaining == null
+                                  ? "No expiry"
+                                  : `${account.days_remaining} days left`}{" "}
+                                · {account.active_sessions} session
+                                {account.active_sessions === 1 ? "" : "s"}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedUserId(account.id)}
+                              className="btn btn-primary min-h-11 shrink-0 px-3 text-[11px]"
+                            >
+                              Manage
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
               </section>
             </div>
 

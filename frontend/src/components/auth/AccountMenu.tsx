@@ -49,7 +49,7 @@ export function AccountMenu() {
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="flex min-h-9 items-center gap-2 rounded-lg border border-line bg-surface px-2 py-1 text-left transition-colors hover:border-line-strong hover:bg-surface-muted/50"
+        className="flex min-h-11 items-center gap-2 rounded-lg border border-line bg-surface px-2 py-1 text-left transition-colors hover:border-line-strong hover:bg-surface-muted/50 lg:min-h-9"
       >
         <span className="flex h-6 w-6 items-center justify-center rounded-full bg-court text-[10px] font-bold text-white dark:text-[#06101f]">
           {initials(user.name, user.email)}
@@ -106,7 +106,7 @@ export function AccountMenu() {
           <Link
             href="/account"
             role="menuitem"
-            className="flex min-h-8 items-center rounded-md px-2.5 text-[11.5px] font-medium text-ink transition-colors hover:bg-surface-muted"
+            className="flex min-h-11 items-center rounded-md px-2.5 text-[11.5px] font-medium text-ink transition-colors hover:bg-surface-muted lg:min-h-8"
           >
             Account and plan
           </Link>
@@ -114,7 +114,7 @@ export function AccountMenu() {
             <Link
               href="/admin"
               role="menuitem"
-              className="flex min-h-8 items-center rounded-md px-2.5 text-[11.5px] font-medium text-ink transition-colors hover:bg-surface-muted"
+              className="flex min-h-11 items-center rounded-md px-2.5 text-[11.5px] font-medium text-ink transition-colors hover:bg-surface-muted lg:min-h-8"
             >
               User management
             </Link>
@@ -125,7 +125,7 @@ export function AccountMenu() {
             onClick={() => {
               void logout().then(() => router.replace("/login"));
             }}
-            className="flex min-h-8 w-full items-center rounded-md px-2.5 text-left text-[11.5px] font-medium text-signal transition-colors hover:bg-signal-soft"
+            className="flex min-h-11 w-full items-center rounded-md px-2.5 text-left text-[11.5px] font-medium text-signal transition-colors hover:bg-signal-soft lg:min-h-8"
           >
             Sign out
           </button>

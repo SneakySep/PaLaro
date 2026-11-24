@@ -76,7 +76,7 @@ export function LoginForm() {
   return (
     <div className="grid min-h-svh flex-1 bg-surface lg:grid-cols-[minmax(0,1.08fr)_minmax(420px,0.92fr)]">
       {/* Broadcast panel */}
-      <section className="relative flex flex-col overflow-hidden bg-league px-6 py-8 text-league-ink sm:px-10 sm:py-10 lg:px-14">
+      <section className="relative hidden flex-col overflow-hidden bg-league px-6 py-8 text-league-ink sm:px-10 sm:py-10 lg:flex lg:px-14">
         <div
           className="pointer-events-none absolute inset-0 opacity-[0.22]"
           aria-hidden="true"
@@ -148,6 +148,9 @@ export function LoginForm() {
         </div>
 
         <div className="mx-auto w-full max-w-[380px]">
+          <div className="mb-8 lg:hidden">
+            <Logo href="/login" showTagline />
+          </div>
           <p className="eyebrow">
             {challenge ? "Two-factor check" : "Account"}
           </p>

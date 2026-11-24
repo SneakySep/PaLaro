@@ -150,7 +150,7 @@ export function OnboardingTour() {
             aria-labelledby="tour-title"
             aria-describedby="tour-body"
             tabIndex={-1}
-            className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-xl border border-line bg-surface shadow-[0_50px_100px_-40px_rgb(0_0_0/0.8)] outline-none"
+            className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100svh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-line bg-surface shadow-[0_50px_100px_-40px_rgb(0_0_0/0.8)] outline-none"
             initial={{ opacity: 0, y: -8, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.98 }}
@@ -185,7 +185,7 @@ export function OnboardingTour() {
                 <button
                   type="button"
                   onClick={finish}
-                  className="shrink-0 rounded-md px-2 py-1 text-[10px] font-semibold text-league-muted transition-colors hover:bg-white/10 hover:text-white"
+                  className="shrink-0 rounded-md px-3 py-2.5 text-[10px] font-semibold text-league-muted transition-colors hover:bg-white/10 hover:text-white"
                 >
                   Skip
                 </button>
@@ -223,7 +223,7 @@ export function OnboardingTour() {
                     <button
                       type="button"
                       onClick={() => setStep((value) => value - 1)}
-                      className="btn min-h-9"
+                      className="btn min-h-11"
                     >
                       Back
                     </button>
@@ -234,7 +234,7 @@ export function OnboardingTour() {
                       if (last) finish();
                       else setStep((value) => value + 1);
                     }}
-                    className="btn btn-primary min-h-9"
+                    className="btn btn-primary min-h-11"
                   >
                     {last ? "Start exploring" : "Next"}
                   </button>

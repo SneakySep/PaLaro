@@ -54,7 +54,7 @@ export function ThemeToggle() {
       aria-label={`Switch to ${next} mode`}
       aria-pressed={theme === "dark"}
       title={`Switch to ${next} mode`}
-      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-surface text-muted transition-[color,border-color,transform] duration-150 hover:border-line-strong hover:text-ink active:scale-95"
+      className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-line bg-surface text-muted transition-[color,border-color,transform] duration-150 hover:border-line-strong hover:text-ink active:scale-95 lg:h-9 lg:w-9"
     >
       {theme === "dark" ? (
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
