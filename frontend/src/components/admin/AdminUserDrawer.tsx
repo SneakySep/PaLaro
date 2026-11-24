@@ -24,6 +24,7 @@ import type {
 import { useDialog } from "@/lib/useDialog";
 import { PlanBadge } from "@/components/ui/PlanBadge";
 import { StatusPill } from "@/components/ui/StatusPill";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 interface AdminUserDrawerProps {
   userId: number | null;
@@ -256,6 +257,9 @@ function DrawerBody({
   const [invite, setInvite] = useState<InviteLink | null>(null);
   const [copied, setCopied] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<
+    "suspend" | "reset" | "revoke" | null
+  >(null);
 
   const refresh = async () => {
     await Promise.all([
@@ -338,30 +342,11 @@ function DrawerBody({
     }
   };
 
-  const suspend = () => {
-    const reason = window.prompt(
-      `Reason for suspending ${detail.email}? (optional)`,
-      ""
-    );
-    if (reason === null) return;
-    actionMutation.mutate({ kind: "suspend", reason });
-  };
+  const suspend = () => setConfirm("suspend");
 
-  const resetPassword = () => {
-    if (
-      window.confirm(
-        `Reset the password for ${detail.email}? All sessions will be signed out.`
-      )
-    ) {
-      actionMutation.mutate({ kind: "reset" });
-    }
-  };
+  const resetPassword = () => setConfirm("reset");
 
-  const revokeSessions = () => {
-    if (window.confirm(`Revoke every session for ${detail.email}?`)) {
-      actionMutation.mutate({ kind: "revoke" });
-    }
-  };
+  const revokeSessions = () => setConfirm("revoke");
 
   const busy = actionMutation.isPending;
 
@@ -707,6 +692,44 @@ function DrawerBody({
           </ul>
         </section>
       )}
+
+      <ConfirmDialog
+        open={confirm !== null}
+        title={
+          confirm === "suspend"
+            ? `Suspend ${detail.email}?`
+            : confirm === "reset"
+              ? `Reset the password for ${detail.email}?`
+              : `Revoke every session for ${detail.email}?`
+        }
+        description={
+          confirm === "suspend"
+            ? "Sign-in is blocked and every active session is revoked. You can reactivate the account later."
+            : confirm === "reset"
+              ? "All sessions are signed out and a fresh activation link is issued."
+              : "The account stays active, but every device is signed out."
+        }
+        inputLabel={confirm === "suspend" ? "Reason (optional)" : undefined}
+        inputPlaceholder="Payment issue, customer request..."
+        confirmLabel={
+          confirm === "suspend"
+            ? "Suspend account"
+            : confirm === "reset"
+              ? "Reset password"
+              : "Revoke sessions"
+        }
+        tone={confirm === "suspend" ? "danger" : "primary"}
+        pending={busy}
+        onCancel={() => setConfirm(null)}
+        onConfirm={(value) => {
+          if (!confirm) return;
+          const kind = confirm;
+          actionMutation.mutate(
+            kind === "suspend" ? { kind: "suspend", reason: value } : { kind },
+            { onSettled: () => setConfirm(null) }
+          );
+        }}
+      />
     </div>
   );
 }
@@ -733,6 +756,7 @@ export function AdminUserDrawer({
       {userId !== null && (
         <>
           <motion.div
+            data-dialog-backdrop
             className="fixed inset-0 z-40 cursor-pointer bg-black/35 backdrop-blur-[3px]"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}

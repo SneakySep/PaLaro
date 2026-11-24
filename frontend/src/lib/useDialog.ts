@@ -35,6 +35,25 @@ export function useDialog<T extends HTMLElement>(open: boolean, onClose: () => v
     document.body.style.overflow = "hidden";
 
     const container = containerRef.current;
+
+    // Hide the rest of the page from assistive tech and the tab order while
+    // the dialog is open, without inerting the dialog's own ancestors. The
+    // backdrop is skipped so clicking it still closes the dialog.
+    const inerted: { el: Element; had: boolean }[] = [];
+    let node: Element | null = container;
+    while (node && node !== document.body) {
+      const parent = node.parentElement;
+      if (parent) {
+        for (const sibling of Array.from(parent.children)) {
+          if (sibling === node) continue;
+          if (sibling.hasAttribute("data-dialog-backdrop")) continue;
+          inerted.push({ el: sibling, had: sibling.hasAttribute("inert") });
+          sibling.setAttribute("inert", "");
+        }
+      }
+      node = parent;
+    }
+
     const focusables = () =>
       Array.from(container?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter(
         (element) => element.offsetParent !== null
@@ -75,6 +94,10 @@ export function useDialog<T extends HTMLElement>(open: boolean, onClose: () => v
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = previousOverflow;
+      for (let i = inerted.length - 1; i >= 0; i -= 1) {
+        const entry = inerted[i];
+        if (!entry.had) entry.el.removeAttribute("inert");
+      }
       previousFocus?.focus();
     };
   }, [open]);

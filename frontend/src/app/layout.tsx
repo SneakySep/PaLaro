@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import {
   Roboto,
   Roboto_Condensed,
@@ -31,6 +31,21 @@ const robotoMono = Roboto_Mono({
 export const metadata: Metadata = {
   title: "PaLaro — NBA Predictions",
   description: "NBA game outcome predictions powered by XGBoost.",
+  applicationName: "PaLaro",
+  appleWebApp: {
+    capable: true,
+    title: "PaLaro",
+    statusBarStyle: "default",
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#0b1b3a" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a1220" },
+  ],
 };
 
 // Applies the stored theme before first paint so there is no flash of the

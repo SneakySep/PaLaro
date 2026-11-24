@@ -8,7 +8,7 @@ import { NextResponse, type NextRequest } from "next/server";
  * round trip for signed-out visitors.
  */
 const SESSION_COOKIE = "palaro_session";
-const PUBLIC_PATHS = new Set(["/login", "/activate"]);
+const PUBLIC_PATHS = new Set(["/login", "/activate", "/manifest.webmanifest"]);
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;

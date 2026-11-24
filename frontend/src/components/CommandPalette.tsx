@@ -135,6 +135,7 @@ export function CommandPalette({ teams }: CommandPaletteProps) {
         {open && (
           <>
             <motion.div
+              data-dialog-backdrop
               className="fixed inset-0 z-40 cursor-pointer bg-black/35 backdrop-blur-[3px]"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}

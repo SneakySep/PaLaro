@@ -162,7 +162,7 @@ export function ParlaySlip({
               <h2 className="font-display text-[22px] font-extrabold uppercase leading-none tracking-[0.01em]">
                 Parlay slip
               </h2>
-              <span className="rounded border border-white/15 bg-white/10 px-1.5 py-0.5 text-[9.5px] font-bold tabular-nums text-league-ink">
+              <span className="rounded border border-white/15 bg-white/10 px-1.5 py-0.5 text-[10.5px] font-bold tabular-nums text-league-ink">
                 {legs.length}/{maxLegs}
               </span>
             </div>
@@ -236,7 +236,7 @@ export function ParlaySlip({
                         <p className="truncate text-[11.5px] font-semibold leading-tight text-ink">
                           {player?.name ?? `Player ${leg.player_id}`}
                         </p>
-                        <p className="mt-0.5 truncate text-[9.5px] text-muted">
+                        <p className="mt-0.5 truncate text-[10.5px] text-muted">
                           {market?.label ?? STAT_LABEL[leg.stat]}
                           {player
                             ? ` · ${player.team} vs ${player.opponent}`
@@ -279,7 +279,7 @@ export function ParlaySlip({
                             type="button"
                             onClick={() => onPatchLeg(index, { direction })}
                             aria-pressed={active}
-                            className={`min-h-6 rounded px-1.5 text-[9px] font-bold uppercase tracking-[0.06em] transition-colors ${
+                            className={`min-h-6 rounded px-1.5 text-[10px] font-bold uppercase tracking-[0.06em] transition-colors ${
                               active
                                 ? "bg-ink text-canvas"
                                 : "text-muted hover:text-ink"
@@ -334,7 +334,7 @@ export function ParlaySlip({
               <p className="text-[11px] font-medium text-ink">
                 Count DNPs as losses
               </p>
-              <p className="mt-0.5 text-[9.5px] leading-4 text-muted">
+              <p className="mt-0.5 text-[10.5px] leading-4 text-muted">
                 A player who doesn&apos;t appear loses every leg.
               </p>
             </div>
@@ -385,14 +385,14 @@ export function ParlaySlip({
             )}
           </div>
           {pricedResult?.book_odds_source === "market" && marketOdds != null && (
-            <p className="mt-1 text-[9.5px] leading-4 text-muted">
+            <p className="mt-1 text-[10.5px] leading-4 text-muted">
               Matched book: {formatOdds(marketOdds)} at{" "}
               {pricedResult.bookmaker ?? "one sportsbook"}.
             </p>
           )}
           <p
             id="parlay-book-odds-hint"
-            className="mt-1 text-[9.5px] leading-4 text-muted"
+            className="mt-1 text-[10.5px] leading-4 text-muted"
           >
             {odds === "" || oddsValue != null
               ? "Optional. Leave blank to use the combined price of the matched book lines; probabilities stay model-derived."
@@ -456,7 +456,7 @@ export function ParlaySlip({
             <>
               <div className="flex items-end justify-between gap-3">
                 <div>
-                  <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted">
                     Joint probability
                   </p>
                   <p className="stat-value mt-1 text-[36px] text-ink">
@@ -464,7 +464,7 @@ export function ParlaySlip({
                   </p>
                 </div>
                 <div className="text-right">
-                  <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted">
                     Fair odds
                   </p>
                   <p className="stat-value mt-1 text-[21px] text-ink">
@@ -475,7 +475,7 @@ export function ParlaySlip({
 
               <div className="mt-3 grid grid-cols-2 gap-1.5">
                 <div className="rounded-md border border-line bg-surface-muted/40 px-2.5 py-2">
-                  <p className="text-[8.5px] font-bold uppercase tracking-[0.12em] text-muted">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted">
                     EV @ book
                   </p>
                   <p
@@ -493,7 +493,7 @@ export function ParlaySlip({
                   </p>
                 </div>
                 <div className="rounded-md border border-line bg-surface-muted/40 px-2.5 py-2">
-                  <p className="text-[8.5px] font-bold uppercase tracking-[0.12em] text-muted">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted">
                     Full Kelly
                   </p>
                   <p className="stat-value mt-1 text-[18px] text-ink">
@@ -502,7 +502,7 @@ export function ParlaySlip({
                 </div>
               </div>
 
-              <p className="mt-2 text-[9.5px] leading-4 text-muted">
+              <p className="mt-2 text-[10.5px] leading-4 text-muted">
                 {pricedResult.draws.toLocaleString()} simulated games
                 {includeAvailability
                   ? " with DNPs counted as losses"

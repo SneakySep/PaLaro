@@ -137,6 +137,7 @@ export function OnboardingTour() {
       {open && (
         <>
           <motion.div
+            data-dialog-backdrop
             className="fixed inset-0 z-50 bg-league/70 backdrop-blur-[4px]"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}

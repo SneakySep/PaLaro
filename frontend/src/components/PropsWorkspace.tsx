@@ -85,7 +85,7 @@ function DateRail({
   return (
     <div className="panel p-2.5">
       <div className="flex items-center justify-between gap-2 px-1 pb-2">
-        <span className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-muted">
+        <span className="text-[10.5px] font-bold uppercase tracking-[0.16em] text-muted">
           Slate date
         </span>
         <span className="text-[10px] text-muted">
@@ -129,7 +129,7 @@ function DateRail({
                 </span>
               </span>
               <span
-                className={`mt-0.5 text-[9.5px] tabular-nums ${
+                className={`mt-0.5 text-[10.5px] tabular-nums ${
                   active ? "text-league-muted" : "text-muted"
                 }`}
               >
@@ -154,7 +154,7 @@ function GameRail({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className="mr-0.5 text-[9.5px] font-bold uppercase tracking-[0.16em] text-muted">
+      <span className="mr-0.5 text-[10.5px] font-bold uppercase tracking-[0.16em] text-muted">
         Game
       </span>
       {games.map((game) => {
@@ -238,12 +238,12 @@ function MarketCell({
       } disabled:cursor-not-allowed disabled:opacity-35`}
     >
       <span className="flex items-center justify-between gap-1">
-        <span className="text-[8.5px] font-bold uppercase tracking-[0.1em] text-muted">
+        <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-muted">
           {STAT_SHORT[stat]}
         </span>
         <span className="flex items-center gap-1">
           {bookPrice != null && (
-            <span className="text-[8.5px] font-semibold tabular-nums text-muted">
+            <span className="text-[10px] font-semibold tabular-nums text-muted">
               {bookPrice.toFixed(2)}
             </span>
           )}
@@ -258,7 +258,7 @@ function MarketCell({
       <span className="stat-value mt-0.5 text-[19px] text-ink">
         {market.projection.toFixed(1)}
       </span>
-      <span className="mt-1 flex items-baseline justify-between gap-1 text-[9.5px] tabular-nums text-muted">
+      <span className="mt-1 flex items-baseline justify-between gap-1 text-[10.5px] tabular-nums text-muted">
         <span className="whitespace-nowrap">
           {direction === "over" ? "O" : "U"} {line}
         </span>
@@ -337,7 +337,7 @@ function TeamBlock({
           {abbr}
         </span>
         <span className="truncate text-[10.5px] text-muted">{name}</span>
-        <span className="ml-auto shrink-0 text-[9.5px] font-semibold uppercase tracking-[0.1em] text-muted">
+        <span className="ml-auto shrink-0 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-muted">
           {players.length} {players.length === 1 ? "player" : "players"}
         </span>
       </header>
@@ -400,7 +400,7 @@ function ProjectionBoard({
             <span className="font-display text-[17px] font-extrabold leading-none tracking-[-0.01em] text-ink">
               {game.away_name}
             </span>
-            <span className="font-display text-[9px] font-bold uppercase tracking-[0.16em] text-muted">
+            <span className="font-display text-[10px] font-bold uppercase tracking-[0.16em] text-muted">
               at
             </span>
             <TeamBadge abbr={game.home_team} size="sm" />
@@ -419,7 +419,7 @@ function ProjectionBoard({
           </p>
         </div>
         <span
-          className="shrink-0 rounded border border-line bg-surface-muted/60 px-1.5 py-0.5 font-mono text-[9px] tabular-nums text-muted"
+          className="shrink-0 rounded border border-line bg-surface-muted/60 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted"
           title={`NBA game ${game.game_id}`}
         >
           GAME {game.game_id}
@@ -448,11 +448,11 @@ function ProjectionBoard({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface-muted/25 px-3.5 py-2">
-        <p className="text-[9.5px] leading-4 text-muted">
+        <p className="text-[10.5px] leading-4 text-muted">
           Numbers under each market are the projection; the line and price show
           the current over/under.
         </p>
-        <p className="text-[9.5px] text-muted">
+        <p className="text-[10.5px] text-muted">
           Tap a market to {limitReached ? "remove or replace" : "add"} a leg
         </p>
       </div>

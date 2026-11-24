@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { QRCodeSVG } from "qrcode.react";
 import {
   ApiError,
   changePassword,
@@ -655,35 +656,53 @@ export function AccountView({
               ) : twoFactorSetup ? (
                 <div className="mt-3 rounded-lg border border-line bg-surface-muted/25 p-3">
                   <p className="text-[10.5px] leading-5 text-ink">
-                    1. Add PaLaro to your authenticator app with this secret.
+                    1. Scan the code with your authenticator app, or add the
+                    secret manually.
                   </p>
-                  <p className="mt-2 flex flex-wrap items-center gap-2">
-                    <span className="break-all rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[11px] leading-5 text-ink">
-                      {twoFactorSetup.secret}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard
-                          .writeText(twoFactorSetup.secret)
-                          .then(() => setSecretCopied(true))
-                          .catch(() =>
-                            setTwoFactorError(
-                              "Could not copy automatically. Select the secret and copy it manually."
-                            )
-                          );
-                      }}
-                      className="btn min-h-11 px-3 text-[10px] lg:min-h-7"
-                    >
-                      {secretCopied ? "Copied" : "Copy secret"}
-                    </button>
-                  </p>
-                  <a
-                    href={twoFactorSetup.otpauth_uri}
-                    className="text-link mt-2 block break-all text-[10px] leading-4"
-                  >
-                    Open in your authenticator app
-                  </a>
+                  <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start">
+                    <div className="w-fit rounded-lg bg-white p-2.5">
+                      <QRCodeSVG
+                        value={twoFactorSetup.otpauth_uri}
+                        size={128}
+                        level="M"
+                        marginSize={0}
+                        title="PaLaro two-factor setup QR code"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[10px] leading-4 text-muted">
+                        Can&apos;t scan? Copy the secret and paste it into your
+                        app.
+                      </p>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <span className="break-all rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[11px] leading-5 text-ink">
+                          {twoFactorSetup.secret}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard
+                              .writeText(twoFactorSetup.secret)
+                              .then(() => setSecretCopied(true))
+                              .catch(() =>
+                                setTwoFactorError(
+                                  "Could not copy automatically. Select the secret and copy it manually."
+                                )
+                              );
+                          }}
+                          className="btn min-h-11 px-3 text-[10px] lg:min-h-7"
+                        >
+                          {secretCopied ? "Copied" : "Copy secret"}
+                        </button>
+                      </div>
+                      <a
+                        href={twoFactorSetup.otpauth_uri}
+                        className="text-link mt-2 block break-all text-[10px] leading-4"
+                      >
+                        Open in your authenticator app
+                      </a>
+                    </div>
+                  </div>
                   <p className="mt-3 text-[10.5px] leading-5 text-ink">
                     2. Enter the current six-digit code to finish.
                   </p>

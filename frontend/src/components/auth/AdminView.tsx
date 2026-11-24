@@ -26,6 +26,7 @@ import type {
 import { useAuth } from "./AuthProvider";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { StatusPill } from "@/components/ui/StatusPill";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { AdminHealthPanel } from "@/components/admin/AdminHealthPanel";
 import { AdminUserDrawer } from "@/components/admin/AdminUserDrawer";
 
@@ -108,6 +109,11 @@ export function AdminView() {
   const [copied, setCopied] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    kind: "suspend" | "reset" | "revoke";
+    id: number;
+    email: string;
+  } | null>(null);
 
   const plansQuery = useQuery({
     queryKey: ["admin", "plans"],
@@ -670,25 +676,20 @@ export function AdminView() {
                               <p className="text-[9px] text-muted">
                                 Last login {formatDate(account.last_login_at)}
                               </p>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (
-                                    window.confirm(
-                                      `Revoke every session for ${account.email}?`
-                                    )
-                                  ) {
-                                    actionMutation.mutate({
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setConfirmAction({
                                       kind: "revoke",
                                       id: account.id,
-                                    });
+                                      email: account.email,
+                                    })
                                   }
-                                }}
-                                disabled={actionMutation.isPending}
-                                className="mt-1 text-[9.5px] font-medium text-muted underline-offset-3 hover:text-ink hover:underline disabled:opacity-50"
-                              >
-                                Revoke sessions
-                              </button>
+                                  disabled={actionMutation.isPending}
+                                  className="mt-1 text-[9.5px] font-medium text-muted underline-offset-3 hover:text-ink hover:underline disabled:opacity-50"
+                                >
+                                  Revoke sessions
+                                </button>
                             </td>
                             <td className="px-3 py-3">
                               <div className="flex flex-wrap gap-1.5">
@@ -714,18 +715,13 @@ export function AdminView() {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    if (
-                                      window.confirm(
-                                        `Reset the password for ${account.email}? All sessions will be signed out.`
-                                      )
-                                    ) {
-                                      actionMutation.mutate({
-                                        kind: "reset",
-                                        id: account.id,
-                                      });
-                                    }
-                                  }}
+                                  onClick={() =>
+                                    setConfirmAction({
+                                      kind: "reset",
+                                      id: account.id,
+                                      email: account.email,
+                                    })
+                                  }
                                   disabled={actionMutation.isPending}
                                   className="btn min-h-9 px-2 text-[9.5px]"
                                 >
@@ -748,18 +744,13 @@ export function AdminView() {
                                 ) : (
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      const reason = window.prompt(
-                                        `Reason for suspending ${account.email}? (optional)`,
-                                        ""
-                                      );
-                                      if (reason === null) return;
-                                      actionMutation.mutate({
+                                    onClick={() =>
+                                      setConfirmAction({
                                         kind: "suspend",
                                         id: account.id,
-                                        reason,
-                                      });
-                                    }}
+                                        email: account.email,
+                                      })
+                                    }
                                     disabled={
                                       actionMutation.isPending ||
                                       account.id === user?.id
@@ -862,6 +853,50 @@ export function AdminView() {
                 </div>
               ))}
             </section>
+
+        <ConfirmDialog
+          open={confirmAction !== null}
+          title={
+            confirmAction?.kind === "suspend"
+              ? `Suspend ${confirmAction.email}?`
+              : confirmAction?.kind === "reset"
+                ? `Reset the password for ${confirmAction.email}?`
+                : `Revoke every session for ${confirmAction?.email}?`
+          }
+          description={
+            confirmAction?.kind === "suspend"
+              ? "Sign-in is blocked and every active session is revoked. You can reactivate the account later."
+              : confirmAction?.kind === "reset"
+                ? "All sessions are signed out and a fresh activation link is issued."
+                : "The account stays active, but every device is signed out."
+          }
+          inputLabel={
+            confirmAction?.kind === "suspend" ? "Reason (optional)" : undefined
+          }
+          inputPlaceholder="Payment issue, customer request..."
+          confirmLabel={
+            confirmAction?.kind === "suspend"
+              ? "Suspend account"
+              : confirmAction?.kind === "reset"
+                ? "Reset password"
+                : "Revoke sessions"
+          }
+          tone={confirmAction?.kind === "suspend" ? "danger" : "primary"}
+          pending={actionMutation.isPending}
+          onCancel={() => setConfirmAction(null)}
+          onConfirm={(value) => {
+            if (!confirmAction) return;
+            const { kind, id } = confirmAction;
+            actionMutation.mutate(
+              kind === "suspend"
+                ? { kind: "suspend", id, reason: value }
+                : kind === "reset"
+                  ? { kind: "reset", id }
+                  : { kind: "revoke", id },
+              { onSettled: () => setConfirmAction(null) }
+            );
+          }}
+        />
 
         <AdminUserDrawer
           userId={selectedUserId}
