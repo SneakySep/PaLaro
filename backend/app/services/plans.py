@@ -124,6 +124,20 @@ def plan_features(plan: Plan | None) -> dict:
     return features
 
 
+def plan_dict(plan: Plan) -> dict:
+    """Serialize a plan for the account and admin catalogs."""
+    return {
+        "id": plan.id,
+        "key": plan.key,
+        "name": plan.name,
+        "rank": plan.rank,
+        "price_cents": plan.price_cents,
+        "currency": plan.currency,
+        "features": plan_features(plan),
+        "active": plan.active,
+    }
+
+
 def plan_max_sessions(plan: Plan | None) -> int:
     value = plan_features(plan).get("max_sessions", 1)
     try:

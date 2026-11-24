@@ -15,8 +15,19 @@ import {
   getMe,
   login as apiLogin,
   logout as apiLogout,
+  verifyTwoFactorLogin,
 } from "@/lib/api";
 import type { Account } from "@/lib/types";
+
+export class TwoFactorChallenge extends Error {
+  readonly challengeToken: string;
+
+  constructor(challengeToken: string) {
+    super("Two-factor authentication required.");
+    this.name = "TwoFactorChallenge";
+    this.challengeToken = challengeToken;
+  }
+}
 
 export interface AuthIssue {
   status: number;
@@ -30,6 +41,7 @@ interface AuthContextValue {
   issue: AuthIssue | null;
   isAdmin: boolean;
   login: (email: string, password: string) => Promise<Account>;
+  verifyTwoFactor: (challengeToken: string, code: string) => Promise<Account>;
   activateAccount: (token: string, password: string) => Promise<Account>;
   logout: () => Promise<void>;
   refresh: () => Promise<Account | null>;
@@ -115,11 +127,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(async (email: string, password: string) => {
     const response = await apiLogin(email, password);
+    if ("two_factor_required" in response) {
+      throw new TwoFactorChallenge(response.challenge_token);
+    }
     setUserState(response.user);
     setIssue(null);
     setLoading(false);
     return response.user;
   }, []);
+
+  const verifyTwoFactor = useCallback(
+    async (challengeToken: string, code: string) => {
+      const response = await verifyTwoFactorLogin(challengeToken, code);
+      setUserState(response.user);
+      setIssue(null);
+      setLoading(false);
+      return response.user;
+    },
+    []
+  );
 
   const activateAccount = useCallback(
     async (token: string, password: string) => {
@@ -151,12 +177,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       issue,
       isAdmin: user?.role === "admin",
       login,
+      verifyTwoFactor,
       activateAccount,
       logout,
       refresh,
       setUser,
     }),
-    [user, loading, issue, login, activateAccount, logout, refresh, setUser]
+    [
+      user,
+      loading,
+      issue,
+      login,
+      verifyTwoFactor,
+      activateAccount,
+      logout,
+      refresh,
+      setUser,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

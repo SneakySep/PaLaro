@@ -4,6 +4,7 @@ from app.api.deps import get_current_user, require_csrf
 from app.api.v1 import (
     routes_admin,
     routes_auth,
+    routes_billing,
     routes_games,
     routes_model,
     routes_predict,
@@ -16,6 +17,7 @@ api_router = APIRouter()
 # Public: login, activation, and the service health probe. Everything else
 # requires a valid session cookie.
 api_router.include_router(routes_auth.router, prefix="/v1", tags=["auth"])
+api_router.include_router(routes_billing.router, prefix="/v1", tags=["billing"])
 api_router.include_router(
     routes_admin.router,
     prefix="/v1",

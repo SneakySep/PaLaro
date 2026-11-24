@@ -6,6 +6,7 @@ pydantic-settings
 SQLAlchemy
 psycopg[binary]
 alembic
+httpx
 
 # --- ML / data ---
 numpy

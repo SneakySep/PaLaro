@@ -9,7 +9,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.core.config import settings
-from app.core.security import hash_password, new_token, token_hash
+from app.core.security import (
+    ensure_utc,
+    hash_password,
+    new_token,
+    token_hash,
+)
+from app.core.totp import code_at, new_secret
 from app.db.session import get_db
 from app.main import create_app
 from app.models import Invite, Plan, User, UserSession
@@ -103,6 +109,123 @@ def test_login_rejects_bad_password_and_unknown_email(client, db_session) -> Non
     unknown = _login(client, "nobody@example.com", PASSWORD)
     assert unknown.status_code == 401
     assert unknown.json()["detail"]["code"] == "invalid_credentials"
+
+
+def _login_with_two_factor(
+    client: TestClient, email: str, secret: str, password: str = PASSWORD
+):
+    first = _login(client, email, password)
+    assert first.status_code == 200
+    body = first.json()
+    assert body["two_factor_required"] is True
+    assert settings.auth_cookie_name not in first.cookies
+    return client.post(
+        "/api/v1/auth/2fa/verify",
+        json={
+            "challenge_token": body["challenge_token"],
+            "code": code_at(secret),
+        },
+    )
+
+
+def test_two_factor_login_challenge_flow(client, db_session) -> None:
+    secret = new_secret()
+    user = _user(db_session, "user@example.com")
+    user.totp_secret = secret
+    user.totp_enabled_at = datetime.now(UTC)
+    db_session.commit()
+
+    challenge = _login(client, "user@example.com")
+    assert challenge.status_code == 200
+    body = challenge.json()
+    assert body["two_factor_required"] is True
+    assert body["challenge_token"]
+    assert settings.auth_cookie_name not in challenge.cookies
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+    wrong = client.post(
+        "/api/v1/auth/2fa/verify",
+        json={"challenge_token": body["challenge_token"], "code": "000000"},
+    )
+    assert wrong.status_code == 400
+    assert wrong.json()["detail"]["code"] == "invalid_code"
+
+    verified = client.post(
+        "/api/v1/auth/2fa/verify",
+        json={
+            "challenge_token": body["challenge_token"],
+            "code": code_at(secret),
+        },
+    )
+    assert verified.status_code == 200
+    assert verified.json()["user"]["two_factor_enabled"] is True
+    assert client.get("/api/v1/auth/me").status_code == 200
+
+    db_session.expire_all()
+    session = db_session.scalar(
+        select(UserSession).where(
+            UserSession.user_id == user.id,
+            UserSession.two_factor_verified.is_(True),
+        )
+    )
+    assert session is not None
+    assert ensure_utc(session.expires_at) > datetime.now(UTC) + timedelta(days=1)
+
+
+def test_admin_2fa_setup_is_required_for_admin_routes(
+    client, db_session, monkeypatch
+) -> None:
+    monkeypatch.setattr(settings, "admin_require_2fa", True)
+    _user(db_session, "admin@example.com", role="admin")
+    assert _login(client, "admin@example.com").status_code == 200
+
+    blocked = client.get("/api/v1/admin/users")
+    assert blocked.status_code == 403
+    assert blocked.json()["detail"]["code"] == "admin_2fa_required"
+
+    setup = client.post("/api/v1/auth/2fa/setup", headers=_csrf(client))
+    assert setup.status_code == 200
+    secret = setup.json()["secret"]
+    assert setup.json()["otpauth_uri"].startswith("otpauth://totp/")
+
+    enabled = client.post(
+        "/api/v1/auth/2fa/enable",
+        json={"code": code_at(secret)},
+        headers=_csrf(client),
+    )
+    assert enabled.status_code == 200
+    assert enabled.json()["enabled"] is True
+    assert client.get("/api/v1/admin/users").status_code == 200
+
+    # Once enrolled, the next sign-in needs the code.
+    client.post("/api/v1/auth/logout", headers=_csrf(client))
+    assert _login(client, "admin@example.com").json()["two_factor_required"] is True
+
+
+def test_required_admin_2fa_cannot_be_disabled(client, db_session, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "admin_require_2fa", True)
+    secret = new_secret()
+    admin = _user(db_session, "admin@example.com", role="admin")
+    admin.totp_secret = secret
+    admin.totp_enabled_at = datetime.now(UTC)
+    db_session.commit()
+
+    assert _login_with_two_factor(client, "admin@example.com", secret).status_code == 200
+    disabled = client.post(
+        "/api/v1/auth/2fa/disable",
+        json={"password": PASSWORD, "code": code_at(secret)},
+        headers=_csrf(client),
+    )
+    assert disabled.status_code == 400
+    assert disabled.json()["detail"]["code"] == "admin_2fa_required"
+
+
+def test_two_factor_setup_requires_csrf(client, db_session) -> None:
+    _user(db_session, "user@example.com")
+    assert _login(client, "user@example.com").status_code == 200
+    response = client.post("/api/v1/auth/2fa/setup")
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "csrf_failed"
 
 
 def test_expired_access_is_rejected_on_login_and_every_request(
@@ -307,6 +430,109 @@ def test_admin_can_manage_the_full_account_lifecycle(client, db_session) -> None
     )
     assert blocked.status_code == 400
     assert blocked.json()["detail"]["code"] == "cannot_suspend_self"
+
+
+def test_admin_can_email_an_activation_link(
+    client, db_session, monkeypatch
+) -> None:
+    from app.api.v1 import routes_admin
+    from app.services import mail
+
+    sent: list[dict] = []
+
+    def fake_send(**kwargs):
+        sent.append(kwargs)
+
+    monkeypatch.setattr(routes_admin, "send_invite_email", fake_send)
+    monkeypatch.setattr(mail.settings, "smtp_host", "smtp.resend.com")
+    monkeypatch.setattr(mail.settings, "smtp_from", "access@palaro.local")
+    monkeypatch.setattr(mail.settings, "public_app_url", "https://palaro.local")
+
+    _user(db_session, "admin@example.com", role="admin")
+    assert _login(client, "admin@example.com").status_code == 200
+
+    created = client.post(
+        "/api/v1/admin/users",
+        json={
+            "email": "buyer@example.com",
+            "name": "Buyer",
+            "plan_key": "pro",
+            "days": 30,
+            "send_email": True,
+        },
+        headers=_csrf(client),
+    )
+    assert created.status_code == 200
+    body = created.json()
+    assert body["email_sent"] is True
+    assert body["email_error"] is None
+    assert sent and sent[0]["to"] == "buyer@example.com"
+    assert sent[0]["purpose"] == "invite"
+
+    settings_response = client.get("/api/v1/admin/settings")
+    assert settings_response.status_code == 200
+    assert settings_response.json()["email_configured"] is True
+
+
+def test_invite_email_failure_keeps_the_copyable_link(
+    client, db_session, monkeypatch
+) -> None:
+    from app.api.v1 import routes_admin
+    from app.services import mail
+
+    def fail_send(**kwargs):
+        raise mail.MailError("Could not send email: connection refused")
+
+    monkeypatch.setattr(routes_admin, "send_invite_email", fail_send)
+    monkeypatch.setattr(mail.settings, "smtp_host", "smtp.resend.com")
+    monkeypatch.setattr(mail.settings, "smtp_from", "access@palaro.local")
+
+    _user(db_session, "admin@example.com", role="admin")
+    assert _login(client, "admin@example.com").status_code == 200
+
+    created = client.post(
+        "/api/v1/admin/users",
+        json={
+            "email": "buyer@example.com",
+            "plan_key": "pro",
+            "days": 30,
+            "send_email": True,
+        },
+        headers=_csrf(client),
+    )
+    assert created.status_code == 200
+    body = created.json()
+    assert body["invite_token"]
+    assert body["email_sent"] is False
+    assert "connection refused" in body["email_error"]
+
+
+def test_invite_email_is_skipped_when_smtp_is_not_configured(
+    client, db_session, monkeypatch
+) -> None:
+    from app.services import mail
+
+    monkeypatch.setattr(mail.settings, "smtp_host", "")
+    monkeypatch.setattr(mail.settings, "smtp_from", "")
+
+    _user(db_session, "admin@example.com", role="admin")
+    assert _login(client, "admin@example.com").status_code == 200
+
+    created = client.post(
+        "/api/v1/admin/users",
+        json={
+            "email": "buyer@example.com",
+            "plan_key": "pro",
+            "days": 30,
+            "send_email": True,
+        },
+        headers=_csrf(client),
+    )
+    assert created.status_code == 200
+    body = created.json()
+    assert body["invite_token"]
+    assert body["email_sent"] is False
+    assert "not configured" in body["email_error"]
 
 
 def test_admin_user_detail_includes_history_and_editable_notes(

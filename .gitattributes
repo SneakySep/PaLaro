@@ -1,0 +1,5 @@
+# Shell scripts and deploy files must keep LF endings to run on Linux.
+*.sh text eol=lf
+deploy/Caddyfile text eol=lf
+Dockerfile text eol=lf
+docker-compose*.yml text eol=lf

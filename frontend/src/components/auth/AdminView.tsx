@@ -9,6 +9,7 @@ import {
   createAdminUser,
   extendAdminUser,
   getAdminPlans,
+  getAdminSettings,
   getAdminUsers,
   getAuditEvents,
   reactivateAdminUser,
@@ -66,6 +67,8 @@ interface InviteLink {
   email: string;
   url: string;
   expiresAt: string;
+  emailSent?: boolean;
+  emailError?: string | null;
 }
 
 type AdminAction =
@@ -84,6 +87,8 @@ function inviteLink(response: InviteResponse): InviteLink {
       response.invite_token
     )}`,
     expiresAt: response.invite_expires_at,
+    emailSent: response.email_sent,
+    emailError: response.email_error,
   };
 }
 
@@ -98,6 +103,7 @@ export function AdminView() {
   const [planKey, setPlanKey] = useState("pro");
   const [days, setDays] = useState("30");
   const [notes, setNotes] = useState("");
+  const [sendEmail, setSendEmail] = useState(true);
   const [invite, setInvite] = useState<InviteLink | null>(null);
   const [copied, setCopied] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -118,6 +124,17 @@ export function AdminView() {
     queryFn: () => getAuditEvents(20),
     enabled: isAdmin,
   });
+  const settingsQuery = useQuery({
+    queryKey: ["admin", "settings"],
+    queryFn: getAdminSettings,
+    enabled: isAdmin,
+  });
+  const emailConfigured = settingsQuery.data?.email_configured ?? false;
+  const twoFactorGate =
+    (settingsQuery.error instanceof ApiError &&
+      settingsQuery.error.code === "admin_2fa_required") ||
+    (usersQuery.error instanceof ApiError &&
+      usersQuery.error.code === "admin_2fa_required");
 
   const refreshAdmin = async () => {
     await Promise.all([
@@ -158,9 +175,9 @@ export function AdminView() {
         case "reactivate":
           return reactivateAdminUser(action.id);
         case "reset":
-          return resetAdminPassword(action.id);
+          return resetAdminPassword(action.id, emailConfigured);
         case "invite":
-          return reissueAdminInvite(action.id);
+          return reissueAdminInvite(action.id, emailConfigured);
         case "revoke":
           return revokeAdminUserSessions(action.id);
       }
@@ -198,6 +215,7 @@ export function AdminView() {
       plan_key: planKey,
       days: Math.floor(parsedDays),
       notes: notes.trim(),
+      send_email: emailConfigured && sendEmail,
     });
   };
 
@@ -271,6 +289,22 @@ export function AdminView() {
           }
         />
 
+        {twoFactorGate && (
+          <section className="mt-5 rounded-lg border border-gold/30 bg-gold-soft p-4">
+            <p className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-gold">
+              Two-factor required
+            </p>
+            <p className="mt-1 text-[11.5px] leading-5 text-ink">
+              Administrator access stays locked until you enable an
+              authenticator app. Open your account settings, set up two-factor,
+              then return here.
+            </p>
+            <Link href="/account" className="btn mt-3">
+              Open account settings
+            </Link>
+          </section>
+        )}
+
         {actionError && (
           <div
             role="alert"
@@ -288,10 +322,17 @@ export function AdminView() {
                   Single-use activation link
                 </p>
                 <p className="mt-1 text-[11.5px] font-medium text-ink">
-                  Send this to {invite.email}. It expires{" "}
+                  {invite.emailSent
+                    ? `Emailed to ${invite.email}. It expires `
+                    : `Send this to ${invite.email}. It expires `}
                   {formatDateTime(invite.expiresAt)} and can only be used
                   once.
                 </p>
+                {!invite.emailSent && invite.emailError && (
+                  <p className="mt-1 text-[10px] leading-4 text-signal">
+                    Email not sent: {invite.emailError}
+                  </p>
+                )}
                 <p className="mt-2 break-all rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[10px] leading-5 text-ink">
                   {invite.url}
                 </p>
@@ -399,6 +440,20 @@ export function AdminView() {
                     className="control w-full resize-y py-2"
                   />
                 </label>
+                {emailConfigured && (
+                  <label className="flex items-start gap-2 rounded-lg border border-line bg-surface-muted/25 p-2.5">
+                    <input
+                      type="checkbox"
+                      checked={sendEmail}
+                      onChange={(event) => setSendEmail(event.target.checked)}
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                    />
+                    <span className="text-[10px] leading-4 text-muted">
+                      Email the activation link. It stays available here to
+                      copy as a fallback.
+                    </span>
+                  </label>
+                )}
                 <button
                   type="submit"
                   disabled={createMutation.isPending || plans.length === 0}
@@ -406,7 +461,9 @@ export function AdminView() {
                 >
                   {createMutation.isPending
                     ? "Creating…"
-                    : "Create and generate invite"}
+                    : emailConfigured && sendEmail
+                      ? "Create and send invite"
+                      : "Create and generate invite"}
                 </button>
               </form>
             </section>
@@ -767,6 +824,7 @@ export function AdminView() {
           userId={selectedUserId}
           plans={plans}
           currentUserId={user?.id}
+          emailConfigured={emailConfigured}
           onClose={() => setSelectedUserId(null)}
           onChanged={refreshAdmin}
         />

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
@@ -11,10 +11,13 @@ from app.api.deps import get_current_session, get_current_user, require_csrf
 from app.core.config import settings
 from app.core.security import (
     PasswordPolicyError,
+    ensure_utc,
     hash_password,
     new_token,
+    token_hash,
     verify_password,
 )
+from app.core.totp import new_secret, provisioning_uri, verify_code
 from app.db.session import get_db
 from app.models.auth import User, UserSession
 from app.services.auth import (
@@ -23,6 +26,7 @@ from app.services.auth import (
     client_ip,
     consume_invite,
     create_session,
+    enforce_session_limit,
     ensure_active,
     record_audit,
     revoke_all_sessions,
@@ -52,6 +56,20 @@ class ActivateRequest(BaseModel):
 class ChangePasswordRequest(BaseModel):
     current_password: str
     new_password: str = Field(min_length=10, max_length=200)
+
+
+class TwoFactorVerifyRequest(BaseModel):
+    challenge_token: str = Field(min_length=10)
+    code: str = Field(min_length=6, max_length=12)
+
+
+class TwoFactorCodeRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=12)
+
+
+class TwoFactorDisableRequest(BaseModel):
+    password: str
+    code: str = Field(min_length=6, max_length=12)
 
 
 class SessionOut(BaseModel):
@@ -120,6 +138,32 @@ def login(
             detail={"code": exc.code, "message": exc.message},
         ) from exc
 
+    if user.totp_enabled_at:
+        raw, session = create_session(
+            db,
+            user,
+            ip=client_ip(request),
+            user_agent=request.headers.get("user-agent"),
+            two_factor_verified=False,
+            expires_in=timedelta(
+                minutes=settings.auth_two_factor_challenge_minutes
+            ),
+            enforce_limit=False,
+        )
+        record_audit(
+            db,
+            actor_user_id=user.id,
+            target_user_id=user.id,
+            action="login_2fa_challenged",
+            ip=client_ip(request),
+        )
+        db.commit()
+        return {
+            "two_factor_required": True,
+            "challenge_token": raw,
+            "expires_at": session.expires_at,
+        }
+
     token, _ = create_session(
         db,
         user,
@@ -139,6 +183,103 @@ def login(
         "user": user_payload(user),
         "csrf_token": csrf,
     }
+
+
+@router.post("/auth/2fa/verify")
+def verify_two_factor(
+    payload: TwoFactorVerifyRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> dict:
+    now = datetime.now(UTC)
+    session = db.scalar(
+        select(UserSession).where(
+            UserSession.token_hash == token_hash(payload.challenge_token),
+            UserSession.revoked_at.is_(None),
+        )
+    )
+    if session is None:
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "invalid_challenge",
+                "message": "This sign-in challenge is invalid or has expired.",
+            },
+        )
+    expires = ensure_utc(session.expires_at)
+    if expires is None or expires <= now or session.two_factor_verified:
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "invalid_challenge",
+                "message": "This sign-in challenge is invalid or has expired.",
+            },
+        )
+
+    user = session.user
+    try:
+        ensure_active(user, now)
+    except AuthError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message},
+        ) from exc
+
+    if not user.totp_enabled_at or not user.totp_secret:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "two_factor_not_enabled",
+                "message": "Two-factor authentication is not enabled.",
+            },
+        )
+    if session.two_factor_attempts >= settings.auth_two_factor_max_attempts:
+        session.revoked_at = now
+        db.commit()
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "code": "too_many_attempts",
+                "message": "Too many incorrect codes. Sign in again.",
+            },
+        )
+    if not verify_code(user.totp_secret, payload.code):
+        session.two_factor_attempts = (session.two_factor_attempts or 0) + 1
+        if session.two_factor_attempts >= settings.auth_two_factor_max_attempts:
+            session.revoked_at = now
+        record_audit(
+            db,
+            actor_user_id=user.id,
+            target_user_id=user.id,
+            action="login_2fa_failed",
+            details={"attempts": session.two_factor_attempts},
+            ip=client_ip(request),
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "invalid_code",
+                "message": "That authentication code is incorrect.",
+            },
+        )
+
+    session.two_factor_verified = True
+    session.two_factor_attempts = 0
+    session.last_seen_at = now
+    session.expires_at = now + timedelta(days=settings.auth_session_days)
+    enforce_session_limit(db, user, now=now, keep_session_id=session.id)
+    record_audit(
+        db,
+        actor_user_id=user.id,
+        target_user_id=user.id,
+        action="login_2fa_verified",
+        ip=client_ip(request),
+    )
+    db.commit()
+    csrf = _set_auth_cookies(response, payload.challenge_token)
+    return {"user": user_payload(user), "csrf_token": csrf}
 
 
 @router.post("/auth/activate")
@@ -215,6 +356,141 @@ def me(
         "user": user_payload(user),
         "csrf_token": csrf,
     }
+
+
+@router.post("/auth/2fa/setup", dependencies=[Depends(require_csrf)])
+def setup_two_factor(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if user.totp_enabled_at:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "two_factor_already_enabled",
+                "message": "Two-factor authentication is already enabled.",
+            },
+        )
+    secret = new_secret()
+    user.totp_secret = secret
+    record_audit(
+        db,
+        actor_user_id=user.id,
+        target_user_id=user.id,
+        action="two_factor_setup_started",
+    )
+    db.commit()
+    return {
+        "secret": secret,
+        "otpauth_uri": provisioning_uri(secret, user.email),
+        "issuer": "PaLaro",
+        "digits": 6,
+        "period": 30,
+    }
+
+
+@router.post("/auth/2fa/enable", dependencies=[Depends(require_csrf)])
+def enable_two_factor(
+    payload: TwoFactorCodeRequest,
+    user: User = Depends(get_current_user),
+    session: UserSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict:
+    if user.totp_enabled_at:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "two_factor_already_enabled",
+                "message": "Two-factor authentication is already enabled.",
+            },
+        )
+    if not user.totp_secret:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "two_factor_setup_required",
+                "message": "Start two-factor setup first.",
+            },
+        )
+    if not verify_code(user.totp_secret, payload.code):
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "invalid_code",
+                "message": "That authentication code is incorrect.",
+            },
+        )
+
+    user.totp_enabled_at = datetime.now(UTC)
+    session.two_factor_verified = True
+    db.commit()
+    revoke_all_sessions(db, user.id, except_session_id=session.id)
+    record_audit(
+        db,
+        actor_user_id=user.id,
+        target_user_id=user.id,
+        action="two_factor_enabled",
+    )
+    db.commit()
+    db.refresh(user)
+    return {"user": user_payload(user), "enabled": True}
+
+
+@router.post("/auth/2fa/disable", dependencies=[Depends(require_csrf)])
+def disable_two_factor(
+    payload: TwoFactorDisableRequest,
+    user: User = Depends(get_current_user),
+    session: UserSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict:
+    if user.role == "admin" and settings.admin_require_2fa:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "admin_2fa_required",
+                "message": (
+                    "Two-factor authentication is required for administrator "
+                    "accounts and cannot be disabled."
+                ),
+            },
+        )
+    if not user.totp_enabled_at or not user.totp_secret:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "two_factor_not_enabled",
+                "message": "Two-factor authentication is not enabled.",
+            },
+        )
+    if not verify_password(payload.password, user.password_hash):
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "invalid_password",
+                "message": "The current password is incorrect.",
+            },
+        )
+    if not verify_code(user.totp_secret, payload.code):
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "invalid_code",
+                "message": "That authentication code is incorrect.",
+            },
+        )
+
+    user.totp_secret = None
+    user.totp_enabled_at = None
+    session.two_factor_verified = True
+    record_audit(
+        db,
+        actor_user_id=user.id,
+        target_user_id=user.id,
+        action="two_factor_disabled",
+    )
+    db.commit()
+    db.refresh(user)
+    return {"user": user_payload(user), "enabled": False}
 
 
 @router.post("/auth/logout", dependencies=[Depends(require_csrf)])

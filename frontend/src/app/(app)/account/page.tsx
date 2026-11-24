@@ -5,6 +5,13 @@ export const metadata: Metadata = {
   title: "Account — PaLaro",
 };
 
-export default function AccountPage() {
-  return <AccountView />;
+export default async function AccountPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ checkout?: string | string[] }>;
+}) {
+  const { checkout } = await searchParams;
+  const checkoutResult =
+    checkout === "success" || checkout === "cancelled" ? checkout : null;
+  return <AccountView checkoutResult={checkoutResult} />;
 }

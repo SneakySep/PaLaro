@@ -13,6 +13,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -25,6 +26,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
 REPORT_DIR = BACKEND_ROOT / "ml" / "reports" / "odds_sync"
 MODEL_DIR = BACKEND_ROOT / "ml" / "model_artifacts"
 PLAYER_MODEL_DIR = MODEL_DIR / "player"
+EASTERN = ZoneInfo("America/New_York")
 
 _LOG_LINE = re.compile(r"^\[(?P<stamp>[^\]]+)\]\s*(?P<message>.*)$")
 _FINISHED = re.compile(
@@ -206,7 +208,14 @@ def _scheduler_health(now: datetime) -> dict[str, Any]:
 
 
 def _scoreboard_health(db: Session, now: datetime) -> dict[str, Any]:
-    today = now.date()
+    # NBA slates are published in US Eastern time. Between midnight and 06:00
+    # ET the previous night's late games may still be in progress, so they are
+    # not "unfinished past" yet.
+    eastern_now = now.astimezone(EASTERN)
+    reference_date = eastern_now.date()
+    if eastern_now.hour < 6:
+        reference_date -= timedelta(days=1)
+    today = reference_date
     horizon_days = max(1, settings.live_sync_horizon_days)
     horizon = today + timedelta(days=horizon_days)
 

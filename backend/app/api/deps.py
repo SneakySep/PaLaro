@@ -57,6 +57,17 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
                 "message": "Administrator access is required.",
             },
         )
+    if settings.admin_require_2fa and not user.totp_enabled_at:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "admin_2fa_required",
+                "message": (
+                    "Administrator two-factor authentication must be enabled "
+                    "before using the admin workspace."
+                ),
+            },
+        )
     return user
 
 

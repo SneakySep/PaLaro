@@ -3,9 +3,12 @@ import type {
   AccountSession,
   AdminAccount,
   AdminAccountDetail,
+  AdminSettings,
   AdminSystemHealth,
   AuditEvent,
   AuthResponse,
+  BillingCatalog,
+  BillingCheckout,
   Game,
   HealthResponse,
   InviteResponse,
@@ -18,6 +21,8 @@ import type {
   Season,
   Team,
   TeamDetail,
+  TwoFactorChallenge,
+  TwoFactorSetup,
   UpcomingPrediction,
 } from "./types";
 
@@ -241,11 +246,47 @@ export async function priceParlay(
 export async function login(
   email: string,
   password: string
-): Promise<AuthResponse> {
-  return apiJson<AuthResponse>(
+): Promise<AuthResponse | TwoFactorChallenge> {
+  return apiJson<AuthResponse | TwoFactorChallenge>(
     "/api/v1/auth/login",
     { method: "POST", ...jsonBody({ email, password }) },
     { notifyUnauthorized: false }
+  );
+}
+
+export async function verifyTwoFactorLogin(
+  challengeToken: string,
+  code: string
+): Promise<AuthResponse> {
+  return apiJson<AuthResponse>(
+    "/api/v1/auth/2fa/verify",
+    { method: "POST", ...jsonBody({ challenge_token: challengeToken, code }) },
+    { notifyUnauthorized: false }
+  );
+}
+
+export async function setupTwoFactor(): Promise<TwoFactorSetup> {
+  return apiJson<TwoFactorSetup>("/api/v1/auth/2fa/setup", {
+    method: "POST",
+  });
+}
+
+export async function enableTwoFactor(
+  code: string
+): Promise<{ user: Account; enabled: boolean }> {
+  return apiJson<{ user: Account; enabled: boolean }>(
+    "/api/v1/auth/2fa/enable",
+    { method: "POST", ...jsonBody({ code }) }
+  );
+}
+
+export async function disableTwoFactor(
+  password: string,
+  code: string
+): Promise<{ user: Account; enabled: boolean }> {
+  return apiJson<{ user: Account; enabled: boolean }>(
+    "/api/v1/auth/2fa/disable",
+    { method: "POST", ...jsonBody({ password, code }) }
   );
 }
 
@@ -270,6 +311,21 @@ export async function getMe(): Promise<AuthResponse> {
 
 export async function logout(): Promise<void> {
   await apiJson<{ ok: boolean }>("/api/v1/auth/logout", { method: "POST" });
+}
+
+/* ---------- Billing ---------- */
+
+export async function getBillingCatalog(): Promise<BillingCatalog> {
+  return apiJson<BillingCatalog>("/api/v1/billing/plans");
+}
+
+export async function startBillingCheckout(
+  planKey: string
+): Promise<BillingCheckout> {
+  return apiJson<BillingCheckout>("/api/v1/billing/checkout", {
+    method: "POST",
+    ...jsonBody({ plan_key: planKey }),
+  });
 }
 
 export async function changePassword(
@@ -323,6 +379,10 @@ export async function getAdminHealth(): Promise<AdminSystemHealth> {
   return apiJson<AdminSystemHealth>("/api/v1/admin/health");
 }
 
+export async function getAdminSettings(): Promise<AdminSettings> {
+  return apiJson<AdminSettings>("/api/v1/admin/settings");
+}
+
 export async function updateAdminUserNotes(
   id: number,
   notes: string
@@ -343,6 +403,7 @@ export interface CreateAccountInput {
   days?: number;
   expires_at?: string;
   notes?: string;
+  send_email?: boolean;
 }
 
 export async function createAdminUser(
@@ -394,16 +455,26 @@ export async function reactivateAdminUser(
   );
 }
 
-export async function reissueAdminInvite(id: number): Promise<InviteResponse> {
+export async function reissueAdminInvite(
+  id: number,
+  sendEmail = false
+): Promise<InviteResponse> {
   return apiJson<InviteResponse>(`/api/v1/admin/users/${id}/invite`, {
     method: "POST",
+    ...jsonBody({ send_email: sendEmail }),
   });
 }
 
-export async function resetAdminPassword(id: number): Promise<InviteResponse> {
+export async function resetAdminPassword(
+  id: number,
+  sendEmail = false
+): Promise<InviteResponse> {
   return apiJson<InviteResponse>(
     `/api/v1/admin/users/${id}/reset-password`,
-    { method: "POST" }
+    {
+      method: "POST",
+      ...jsonBody({ send_email: sendEmail }),
+    }
   );
 }
 

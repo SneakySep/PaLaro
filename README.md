@@ -21,7 +21,12 @@ slice of the product.
   lines, parlay legs, archive range, CSV export, API access, alerts, and
   concurrent sessions. Limits are enforced by the API on every request.
 - **Admin workspace** — create, extend, suspend, reactivate, re-plan, and
-  reset accounts; inspect active sessions and an append-only audit trail.
+  reset accounts; email single-use activation links through any SMTP provider;
+  inspect active sessions and an append-only audit trail. Administrator access
+  requires TOTP two-factor authentication.
+- **Self-service renewal** — Stripe Checkout sells one-time 30-day access
+  periods at the current tier. Signed webhooks grant the entitlement, and manual
+  admin grants remain available.
 - **Upcoming slate** — the next seven days of predictions, grouped by date, with
   home/away win probabilities and model metadata.
 - **Player props** — per-player projections for points, rebounds, assists,
@@ -66,7 +71,10 @@ slice of the product.
 | API | FastAPI + Uvicorn |
 | Frontend | Next.js 16 (App Router), React 19, Tailwind CSS 4, Framer Motion, TanStack Query |
 | Database | PostgreSQL 16 (Docker) |
-| Auth | Opaque database sessions + HttpOnly cookies, scrypt password hashing, CSRF double-submit |
+| Auth | Opaque database sessions + HttpOnly cookies, scrypt password hashing, CSRF double-submit, TOTP admin 2FA |
+| Billing | Stripe Checkout (one-time payments) + signed webhooks |
+| Email | Provider-agnostic SMTP (Resend, Postmark, SES, …) |
+| Deployment | Docker Compose, Caddy TLS, host cron |
 | Data ingestion | `nba_api` (stats.nba.com); provider abstraction for API-NBA/Sportradar |
 
 ## Monorepo layout
@@ -80,8 +88,10 @@ PaLaro/
 │   ├── tests/
 │   └── scripts/        # ingest.py, train.py, train_players.py, sync_scoreboard.py, sync_live.py
 ├── frontend/           # Next.js + Tailwind dashboard
-├── docs/screenshots/   # README images
-├── docker-compose.yml  # PostgreSQL
+├── docs/               # admin, deployment, and screenshot docs
+├── deploy/             # production Caddyfile, env template, cron wrapper
+├── docker-compose.yml  # local PostgreSQL
+├── docker-compose.prod.yml  # VPS stack (db + api + web + Caddy)
 └── Makefile            # dev shortcuts
 ```
 
@@ -126,6 +136,24 @@ The root `.env` feeds Docker Compose; `backend/.env` feeds FastAPI; and
 `frontend/.env.local` provides `NEXT_PUBLIC_API_URL` to Next.js. The frontend
 falls back to `http://localhost:8000` if that variable is unset.
 
+## Production deployment
+
+The production stack runs on a single Linux VPS with Docker Compose, Caddy for
+TLS, and host cron for the daily odds snapshot. Postgres and the app containers
+stay on a private network; only ports 80/443 are published. SMTP, Stripe, and
+2FA are configured through `deploy/env.production.example`.
+
+```bash
+cp deploy/env.production.example .env.production
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+```
+
+The API applies migrations on start. First-run setup, Stripe webhooks, SMTP
+providers, cron, backups, and the 2FA recovery command are documented in
+[`docs/deployment.md`](docs/deployment.md). Windows Docker Desktop and Task
+Scheduler are only for local development; the Windows task needs an interactive
+session because Docker Desktop cannot run in session 0.
+
 ## Accounts, plans, and access
 
 Accounts are issued by an administrator. Creating an account returns a
@@ -147,8 +175,8 @@ cookie is absent. It is not the security boundary; FastAPI is.
 ### Seeded tiers
 
 These defaults are inserted by the auth migration and can be changed in the
-`plans` table without a code deploy. Prices are placeholders (USD, per access
-period) until a payment processor is connected.
+`plans` table without a code deploy. Prices are USD for one 30-day access
+period; Stripe Checkout and the plan table use the same amounts.
 
 | Plan | Price | Props | Alternate lines | Parlay | Archive | CSV | Sessions |
 | --- | ---: | --- | --- | --- | --- | --- | ---: |
@@ -159,12 +187,31 @@ period) until a payment processor is connected.
 Elite also enables API access and alerts. Plan changes take effect on the next
 request, and suspension or password reset revokes every session immediately.
 
+### Billing
+
+Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` to enable online checkout;
+both are required and the account page otherwise keeps the manual renewal note.
+Customers buy one-time 30-day periods, not subscriptions. Each completed
+Checkout Session adds 30 days from the later of now and the current expiry,
+switches the account to the purchased tier, and writes an `entitlements` row
+with source `stripe`. Upgrades are allowed in the account page; downgrades and
+grants for expired or suspended accounts stay with the administrator. See
+[`docs/deployment.md`](docs/deployment.md) for the webhook endpoint and events.
+
 ### Admin operations
 
 From the **Admin** workspace you can create an account, choose its plan and
 duration, extend or shorten access, switch plans, suspend or reactivate it,
-reissue an activation link, reset a password, and revoke sessions. Every action
-is written to the audit log shown on the same page.
+reissue an activation link, reset a password, and revoke sessions. When SMTP is
+configured, account creation, invite reissue, and password reset can email the
+single-use link while still showing a copyable fallback. Every action is written
+to the audit log shown on the same page.
+
+Administrator routes require TOTP two-factor authentication. On first sign-in,
+open **Account**, set up an authenticator app, then return to **Admin**. The
+break-glass command for a lost authenticator is
+`python -m scripts.reset_admin_2fa --email admin@example.com`; it clears TOTP
+and revokes sessions.
 
 From the command line:
 
@@ -401,34 +448,40 @@ runs through 2026-11-19 used 55 credits in total, leaving 445.
 rotates the selected window by date, and stops before spending below the
 reserve.
 
-#### Windows Task Scheduler
+#### Scheduling
 
-`backend/scripts/run_odds_snapshot.ps1` is the scheduled entry point. It:
+**Production (Linux).** Host cron runs `deploy/palaro-cron.sh`, which executes
+`backend/scripts/run_odds_snapshot.sh` inside the API container. The wrapper
+refreshes the schedule seven days out, then runs the two-event snapshot with the
+50-credit reserve, writing `latest.json` and `scheduler.log` under the
+bind-mounted `backend/ml/reports/odds_sync/`. The API already waits for a
+healthy database, so the Linux path has no Docker preflight. See
+[`docs/deployment.md`](docs/deployment.md).
 
-1. logs the Windows identity and session ID,
-2. starts the `palaro-db` Docker container when it is stopped and waits for its
-   healthcheck (up to 90 seconds), exiting with code 2 and a clear log line if
-   Docker or Postgres is unavailable,
-3. refreshes the stored schedule seven days out, and
-4. runs the two-event snapshot with the 50-credit reserve.
+```cron
+15 13 * * * /opt/palaro/deploy/palaro-cron.sh
+```
+
+**Windows development.** `backend/scripts/run_odds_snapshot.ps1` remains the
+local entry point, but the `PaLaro Odds Snapshot` task must use an
+**Interactive** principal: Docker Desktop only runs in the signed-in session, so
+an S4U/session-0 task cannot start the database container. The wrapper:
+
+1. logs the Windows identity and session,
+2. skips the Docker preflight when `DATABASE_URL` points at a non-local host or
+   `PALARO_SKIP_DOCKER_PREFLIGHT=1`,
+3. otherwise starts Docker Desktop when the engine is unreachable (up to 180
+   seconds) and waits for the `palaro-db` healthcheck,
+4. refreshes the stored schedule seven days out, and
+5. runs the two-event snapshot with the 50-credit reserve.
 
 It writes the JSON report and an append-only `scheduler.log` under
-`backend/ml/reports/odds_sync/`. The `PaLaro Odds Snapshot` task runs daily at
-**22:00 local time** under an **S4U** principal, so it runs whether or not the
-user is logged in and does not store a Windows password. `WakeToRun` wakes the
-PC from sleep and `StartWhenAvailable` catches up after a missed start. A
-successful non-interactive run logs `session 0`; an interactive run logs
-`session 1`.
-
-This machine is UTC+8, so 22:00 local is 9 AM ET during EST and 10 AM ET during
-EDT — after sportsbooks post game-day props. If the machine timezone changes,
-adjust the trigger so it still lands in the US Eastern morning.
-
-S4U cannot start Docker Desktop by itself. The database container uses a
-`restart: unless-stopped` policy, but that only takes effect while Docker
-Desktop is running. After a reboot with no interactive login, start Docker
-Desktop once (or configure it to start at login/boot), otherwise the preflight
-exits with code 2 and the log records `database preflight failed`.
+`backend/ml/reports/odds_sync/`. The task runs daily at **22:00 local time**;
+`WakeToRun` wakes the PC from sleep and `StartWhenAvailable` catches up after a
+missed start. It only succeeds while the user is signed in and Docker Desktop is
+running. This machine is UTC+8, so 22:00 local is 9 AM ET during EST and 10 AM
+ET during EDT — after sportsbooks post game-day props. If the machine timezone
+changes, adjust the trigger so it still lands in the US Eastern morning.
 
 ```powershell
 # Run now, inspect the result, or pause the schedule
@@ -436,7 +489,7 @@ Start-ScheduledTask -TaskName "PaLaro Odds Snapshot"
 Get-ScheduledTaskInfo -TaskName "PaLaro Odds Snapshot"
 Disable-ScheduledTask -TaskName "PaLaro Odds Snapshot"
 
-# Confirm the non-interactive principal and wake behavior
+# Confirm the interactive principal and wake behavior
 $t = Get-ScheduledTask -TaskName "PaLaro Odds Snapshot"
 $t.Principal | Format-List UserId,LogonType,RunLevel
 $t.Settings | Format-List WakeToRun,StartWhenAvailable
@@ -504,8 +557,16 @@ listed in the report instead of being silently skipped.
 | GET | `/api/v1/auth/me` | Current account, plan, and access window |
 | POST | `/api/v1/auth/logout` | Revoke the current session |
 | POST | `/api/v1/auth/change-password` | Change password and sign out other sessions |
+| POST | `/api/v1/auth/2fa/setup` | Start TOTP enrollment and return the secret/provisioning URI |
+| POST | `/api/v1/auth/2fa/verify` | Complete a password login that is waiting for a TOTP code |
+| POST | `/api/v1/auth/2fa/enable` | Confirm a code and enable TOTP |
+| POST | `/api/v1/auth/2fa/disable` | Disable TOTP with password + code (admins cannot) |
 | GET | `/api/v1/auth/sessions` | List active sessions for the account |
 | POST | `/api/v1/auth/sessions/{id}/revoke` | Revoke one session |
+| GET | `/api/v1/billing/plans` | Active plans available to the signed-in account |
+| POST | `/api/v1/billing/checkout` | Create a one-time Stripe Checkout Session |
+| POST | `/api/v1/billing/webhook` | Signed Stripe webhook; grants access on payment (public) |
+| GET | `/api/v1/admin/settings` | Admin capability flags (email/billing configured) |
 | GET | `/api/v1/admin/users` | List accounts (admin only) |
 | POST | `/api/v1/admin/users` | Create an account and return a single-use invite link |
 | GET | `/api/v1/admin/users/{id}` | Account detail with active sessions |
@@ -518,6 +579,7 @@ listed in the report instead of being silently skipped.
 | POST | `/api/v1/admin/users/{id}/revoke-sessions` | Sign the account out everywhere |
 | GET | `/api/v1/admin/plans` | Plans and feature limits |
 | GET | `/api/v1/admin/audit` | Recent account and admin audit events |
+| GET | `/api/v1/admin/health` | Slate, odds, scheduler, and model freshness |
 | GET | `/api/v1/teams` | All known teams |
 | GET | `/api/v1/teams/{abbr}` | Team profile; defaults to the latest season. Use `?season=2023` or `?all_seasons=true` to change the scope |
 | GET | `/api/v1/games` | Games with optional `status`, `team`, `season`, `date_from`, `date_to`, `limit`, and `offset` filters |
@@ -531,9 +593,10 @@ listed in the report instead of being silently skipped.
 | GET | `/api/v1/props/health` | Player-prop model health and version |
 | POST | `/api/v1/parlay` | Joint probability, fair odds, EV, and Kelly for player-prop legs (plan-limited) |
 
-Every `/api/v1` route except `auth/login` and `auth/activate` requires a valid
-session. Admin routes additionally require the `admin` role. Mutations must send
-the readable `palaro_csrf` cookie value in the `X-CSRF-Token` header.
+Every `/api/v1` route except `auth/login`, `auth/activate`, and the signed
+Stripe webhook requires a valid session. Admin routes additionally require the
+`admin` role and an enrolled TOTP authenticator. Mutations must send the
+readable `palaro_csrf` cookie value in the `X-CSRF-Token` header.
 
 `GET /api/v1/games` returns the total number of matching rows in the
 `X-Total-Count` header, so the dashboard can paginate without a second request.
@@ -574,7 +637,8 @@ Makefile shortcuts: `make db-up`, `make backend-run`, `make frontend-run`, and
 10. Player props + parlay builder ✅
 11. Real sportsbook prop lines + market-odds parlay pricing ✅
 12. Invite-only accounts, tiered plans, and server-enforced access ✅
-13. Payment processor and self-service billing
+13. Payment processor and self-service billing ✅
+14. TOTP admin 2FA, SMTP invites, and production deployment ✅
 
 ## Prerequisites
 

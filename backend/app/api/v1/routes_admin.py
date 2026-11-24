@@ -8,6 +8,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from app.api.deps import require_admin
+from app.core.config import settings
 from app.core.security import ensure_utc
 from app.db.session import get_db
 from app.models.auth import (
@@ -27,7 +28,8 @@ from app.services.auth import (
     revoke_all_sessions,
     user_payload,
 )
-from app.services.plans import ensure_default_plans, plan_features
+from app.services.mail import MailError, mail_configured, send_invite_email
+from app.services.plans import ensure_default_plans, plan_dict
 
 router = APIRouter()
 
@@ -39,6 +41,7 @@ class UserCreateRequest(BaseModel):
     days: int = Field(default=30, ge=1, le=3650)
     expires_at: datetime | None = None
     notes: str = ""
+    send_email: bool = False
 
     @field_validator("email")
     @classmethod
@@ -67,17 +70,8 @@ class NotesUpdateRequest(BaseModel):
     notes: str = Field(default="", max_length=4000)
 
 
-def _plan_dict(plan: Plan) -> dict:
-    return {
-        "id": plan.id,
-        "key": plan.key,
-        "name": plan.name,
-        "rank": plan.rank,
-        "price_cents": plan.price_cents,
-        "currency": plan.currency,
-        "features": plan_features(plan),
-        "active": plan.active,
-    }
+class InviteEmailRequest(BaseModel):
+    send_email: bool = False
 
 
 def _get_plan(db: Session, key: str) -> Plan:
@@ -97,11 +91,58 @@ def _get_user(db: Session, user_id: int) -> User:
     return user
 
 
-def _invite_response(user: User, token: str, expires_at: datetime) -> dict:
-    return {
+def _invite_response(
+    user: User,
+    token: str,
+    expires_at: datetime,
+    email_result: dict | None = None,
+) -> dict:
+    payload = {
         "user": user_payload(user),
         "invite_token": token,
         "invite_expires_at": ensure_utc(expires_at),
+    }
+    if email_result is not None:
+        payload.update(email_result)
+    return payload
+
+
+def _deliver_invite(
+    user: User,
+    token: str,
+    *,
+    purpose: str,
+    send_email: bool,
+) -> dict:
+    """Email an activation link when asked; never fail the invite itself."""
+    if not send_email:
+        return {}
+    if not mail_configured():
+        return {
+            "email_sent": False,
+            "email_error": "Email delivery is not configured.",
+        }
+    try:
+        send_invite_email(
+            to=user.email,
+            name=user.name,
+            token=token,
+            purpose=purpose,
+        )
+    except MailError as exc:
+        return {"email_sent": False, "email_error": str(exc)[:240]}
+    return {"email_sent": True, "email_error": None}
+
+
+@router.get("/admin/settings")
+def admin_settings(_: User = Depends(require_admin)) -> dict:
+    """Capabilities the admin UI can enable without guessing at config."""
+    return {
+        "email_configured": mail_configured(),
+        "billing_enabled": bool(
+            settings.stripe_secret_key and settings.stripe_webhook_secret
+        ),
+        "public_app_url": settings.public_app_url,
     }
 
 
@@ -111,7 +152,7 @@ def list_plans(
     _: User = Depends(require_admin),
 ) -> list[dict]:
     plans = ensure_default_plans(db)
-    return [_plan_dict(plan) for plan in plans if plan.active]
+    return [plan_dict(plan) for plan in plans if plan.active]
 
 
 @router.get("/admin/users")
@@ -211,16 +252,23 @@ def create_user(
     db.refresh(user)
 
     token, invite = create_invite(db, user, purpose="invite")
+    email_result = _deliver_invite(
+        user, token, purpose="invite", send_email=payload.send_email
+    )
     record_audit(
         db,
         actor_user_id=admin.id,
         target_user_id=user.id,
         action="user_created",
-        details={"plan": plan.key, "expires_at": expires.isoformat()},
+        details={
+            "plan": plan.key,
+            "expires_at": expires.isoformat(),
+            "email_sent": email_result.get("email_sent"),
+        },
         ip=client_ip(request),
     )
     db.commit()
-    return _invite_response(user, token, invite.expires_at)
+    return _invite_response(user, token, invite.expires_at, email_result)
 
 
 @router.get("/admin/users/{user_id}")
@@ -511,41 +559,57 @@ def reactivate_user(
 def reissue_invite(
     user_id: int,
     request: Request,
+    payload: InviteEmailRequest | None = None,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ) -> dict:
     user = _get_user(db, user_id)
     token, invite = create_invite(db, user, purpose="invite")
+    email_result = _deliver_invite(
+        user,
+        token,
+        purpose="invite",
+        send_email=bool(payload and payload.send_email),
+    )
     record_audit(
         db,
         actor_user_id=admin.id,
         target_user_id=user.id,
         action="invite_created",
+        details={"email_sent": email_result.get("email_sent")},
         ip=client_ip(request),
     )
     db.commit()
-    return _invite_response(user, token, invite.expires_at)
+    return _invite_response(user, token, invite.expires_at, email_result)
 
 
 @router.post("/admin/users/{user_id}/reset-password")
 def reset_password(
     user_id: int,
     request: Request,
+    payload: InviteEmailRequest | None = None,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ) -> dict:
     user = _get_user(db, user_id)
     revoke_all_sessions(db, user.id)
     token, invite = create_invite(db, user, purpose="reset")
+    email_result = _deliver_invite(
+        user,
+        token,
+        purpose="reset",
+        send_email=bool(payload and payload.send_email),
+    )
     record_audit(
         db,
         actor_user_id=admin.id,
         target_user_id=user.id,
         action="password_reset",
+        details={"email_sent": email_result.get("email_sent")},
         ip=client_ip(request),
     )
     db.commit()
-    return _invite_response(user, token, invite.expires_at)
+    return _invite_response(user, token, invite.expires_at, email_result)
 
 
 @router.post("/admin/users/{user_id}/revoke-sessions")

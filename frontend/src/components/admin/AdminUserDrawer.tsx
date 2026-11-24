@@ -29,6 +29,7 @@ interface AdminUserDrawerProps {
   userId: number | null;
   plans: Plan[];
   currentUserId?: number;
+  emailConfigured?: boolean;
   onClose: () => void;
   onChanged: () => Promise<void> | void;
 }
@@ -37,6 +38,7 @@ interface DrawerBodyProps {
   detail: AdminAccountDetail;
   plans: Plan[];
   currentUserId?: number;
+  emailConfigured?: boolean;
   onChanged: () => Promise<void> | void;
 }
 
@@ -44,6 +46,8 @@ interface InviteLink {
   email: string;
   url: string;
   expiresAt: string;
+  emailSent?: boolean;
+  emailError?: string | null;
 }
 
 type DrawerAction =
@@ -242,6 +246,7 @@ function DrawerBody({
   detail,
   plans,
   currentUserId,
+  emailConfigured,
   onChanged,
 }: DrawerBodyProps) {
   const queryClient = useQueryClient();
@@ -273,9 +278,9 @@ function DrawerBody({
         case "reactivate":
           return reactivateAdminUser(detail.id);
         case "reset":
-          return resetAdminPassword(detail.id);
+          return resetAdminPassword(detail.id, Boolean(emailConfigured));
         case "invite":
-          return reissueAdminInvite(detail.id);
+          return reissueAdminInvite(detail.id, Boolean(emailConfigured));
         case "revoke":
           return revokeAdminUserSessions(detail.id);
       }
@@ -294,6 +299,8 @@ function DrawerBody({
             inviteResponse.invite_token
           )}`,
           expiresAt: inviteResponse.invite_expires_at,
+          emailSent: inviteResponse.email_sent,
+          emailError: inviteResponse.email_error,
         });
         setCopied(false);
       }
@@ -416,8 +423,16 @@ function DrawerBody({
             Single-use activation link
           </p>
           <p className="mt-1 text-[10.5px] leading-5 text-ink">
-            Send to {invite.email}. Expires {formatDateTime(invite.expiresAt)}.
+            {invite.emailSent
+              ? `Emailed to ${invite.email}. Expires `
+              : `Send to ${invite.email}. Expires `}
+            {formatDateTime(invite.expiresAt)}.
           </p>
+          {!invite.emailSent && invite.emailError && (
+            <p className="mt-1 text-[9.5px] leading-4 text-signal">
+              Email not sent: {invite.emailError}
+            </p>
+          )}
           <p className="mt-2 break-all rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[9.5px] leading-5 text-ink">
             {invite.url}
           </p>
@@ -700,6 +715,7 @@ export function AdminUserDrawer({
   userId,
   plans,
   currentUserId,
+  emailConfigured,
   onClose,
   onChanged,
 }: AdminUserDrawerProps) {
@@ -769,6 +785,7 @@ export function AdminUserDrawer({
                 detail={detail}
                 plans={plans}
                 currentUserId={currentUserId}
+                emailConfigured={emailConfigured}
                 onChanged={onChanged}
               />
             )}

@@ -48,6 +48,9 @@ def install_test_auth(app, role: str = "admin") -> None:
 def _disable_live_sync(monkeypatch):
     """Keep tests offline: TestClient enters the app lifespan."""
     monkeypatch.setattr(settings, "live_sync_enabled", False)
+    # Admin 2FA is exercised explicitly; other admin tests use password-only
+    # sessions so they stay focused on the action under test.
+    monkeypatch.setattr(settings, "admin_require_2fa", False)
 
 
 @pytest.fixture

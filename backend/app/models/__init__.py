@@ -1,5 +1,6 @@
 from app.models.auth import (
     AuditEvent,
+    CheckoutSession,
     Entitlement,
     Invite,
     Plan,
@@ -13,6 +14,7 @@ from app.models.team import Team
 
 __all__ = [
     "AuditEvent",
+    "CheckoutSession",
     "Entitlement",
     "Game",
     "Invite",

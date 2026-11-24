@@ -147,25 +147,30 @@ def create_session(
     user_agent: str | None = None,
     now: datetime | None = None,
     max_sessions: int | None = None,
+    two_factor_verified: bool = True,
+    expires_in: timedelta | None = None,
+    enforce_limit: bool = True,
 ) -> tuple[str, UserSession]:
     now = ensure_utc(now) or datetime.now(UTC)
     limit = max_sessions or plan_max_sessions(user.plan)
-    active = list(
-        db.execute(
-            select(UserSession)
-            .where(
-                UserSession.user_id == user.id,
-                UserSession.revoked_at.is_(None),
-                UserSession.expires_at > now,
+    if enforce_limit and two_factor_verified:
+        active = list(
+            db.execute(
+                select(UserSession)
+                .where(
+                    UserSession.user_id == user.id,
+                    UserSession.revoked_at.is_(None),
+                    UserSession.expires_at > now,
+                    UserSession.two_factor_verified.is_(True),
+                )
+                .order_by(UserSession.created_at.asc())
             )
-            .order_by(UserSession.created_at.asc())
+            .scalars()
+            .all()
         )
-        .scalars()
-        .all()
-    )
-    if len(active) >= limit:
-        for stale in active[: len(active) - limit + 1]:
-            stale.revoked_at = now
+        if len(active) >= limit:
+            for stale in active[: len(active) - limit + 1]:
+                stale.revoked_at = now
 
     raw = new_token()
     session = UserSession(
@@ -173,14 +178,50 @@ def create_session(
         token_hash=token_hash(raw),
         created_at=now,
         last_seen_at=now,
-        expires_at=now + timedelta(days=settings.auth_session_days),
+        expires_at=now
+        + (expires_in or timedelta(days=settings.auth_session_days)),
         ip=ip,
         user_agent=(user_agent or "")[:255] or None,
+        two_factor_verified=two_factor_verified,
     )
     db.add(session)
     db.commit()
     db.refresh(session)
     return raw, session
+
+
+def enforce_session_limit(
+    db: Session,
+    user: User,
+    *,
+    now: datetime | None = None,
+    keep_session_id: int | None = None,
+) -> None:
+    """Trim verified sessions to the plan limit after a 2FA login."""
+    now = ensure_utc(now) or datetime.now(UTC)
+    limit = plan_max_sessions(user.plan)
+    rows = list(
+        db.execute(
+            select(UserSession)
+            .where(
+                UserSession.user_id == user.id,
+                UserSession.revoked_at.is_(None),
+                UserSession.expires_at > now,
+                UserSession.two_factor_verified.is_(True),
+            )
+            .order_by(UserSession.created_at.asc())
+        )
+        .scalars()
+        .all()
+    )
+    others = [row for row in rows if row.id != keep_session_id]
+    allowed_others = max(0, limit - 1)
+    changed = False
+    for stale in others[: max(0, len(others) - allowed_others)]:
+        stale.revoked_at = now
+        changed = True
+    if changed:
+        db.commit()
 
 
 def get_session(
@@ -198,6 +239,8 @@ def get_session(
         )
     )
     if session is None or session.revoked_at is not None:
+        return None
+    if not session.two_factor_verified:
         return None
     expires = ensure_utc(session.expires_at)
     if expires is None or expires <= now:
@@ -365,6 +408,10 @@ def user_payload(user: User, *, now: datetime | None = None) -> dict:
         "last_login_at": ensure_utc(user.last_login_at),
         "created_at": ensure_utc(user.created_at),
         "must_change_password": user.must_change_password,
+        "two_factor_enabled": bool(user.totp_enabled_at),
+        "two_factor_required": bool(
+            user.role == "admin" and settings.admin_require_2fa
+        ),
     }
 
 

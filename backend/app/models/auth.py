@@ -56,6 +56,10 @@ class User(Base):
     failed_attempts: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
+    totp_secret: Mapped[str | None] = mapped_column(String(64))
+    totp_enabled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
     notes: Mapped[str] = mapped_column(Text, default="")
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(
@@ -100,6 +104,8 @@ class UserSession(Base):
     ip: Mapped[str | None] = mapped_column(String(64))
     user_agent: Mapped[str | None] = mapped_column(String(255))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    two_factor_verified: Mapped[bool] = mapped_column(Boolean, default=True)
+    two_factor_attempts: Mapped[int] = mapped_column(Integer, default=0)
 
     user: Mapped[User] = relationship(back_populates="sessions")
 
@@ -155,6 +161,33 @@ class Entitlement(Base):
         back_populates="entitlements", foreign_keys=[user_id]
     )
     plan: Mapped[Plan | None] = relationship()
+
+
+class CheckoutSession(Base):
+    """A Stripe Checkout attempt and its one-time access grant."""
+
+    __tablename__ = "checkout_sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    plan_id: Mapped[int | None] = mapped_column(ForeignKey("plans.id"))
+    stripe_session_id: Mapped[str | None] = mapped_column(
+        String(255), unique=True, index=True
+    )
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    amount_cents: Mapped[int] = mapped_column(Integer, default=0)
+    currency: Mapped[str] = mapped_column(String(8), default="USD")
+    access_days: Mapped[int] = mapped_column(Integer, default=30)
+    payment_reference: Mapped[str | None] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
+    plan: Mapped[Plan | None] = relationship(foreign_keys=[plan_id])
 
 
 class AuditEvent(Base):

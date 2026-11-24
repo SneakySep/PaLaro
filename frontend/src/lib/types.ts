@@ -274,6 +274,22 @@ export interface Account {
   last_login_at: string | null;
   created_at: string;
   must_change_password: boolean;
+  two_factor_enabled: boolean;
+  two_factor_required: boolean;
+}
+
+export interface TwoFactorChallenge {
+  two_factor_required: true;
+  challenge_token: string;
+  expires_at: string;
+}
+
+export interface TwoFactorSetup {
+  secret: string;
+  otpauth_uri: string;
+  issuer: string;
+  digits: number;
+  period: number;
 }
 
 export interface AuthResponse {
@@ -337,6 +353,30 @@ export interface InviteResponse {
   user: Account;
   invite_token: string;
   invite_expires_at: string;
+  email_sent?: boolean;
+  email_error?: string | null;
+}
+
+export interface AdminSettings {
+  email_configured: boolean;
+  billing_enabled: boolean;
+  public_app_url: string;
+}
+
+export interface BillingCatalog {
+  enabled: boolean;
+  access_days: number;
+  current_plan_key: PlanKey | null;
+  plans: Plan[];
+}
+
+export interface BillingCheckout {
+  checkout_url: string;
+  session_id: string;
+  plan_key: PlanKey;
+  amount_cents: number;
+  currency: string;
+  access_days: number;
 }
 
 export interface AuditEvent {

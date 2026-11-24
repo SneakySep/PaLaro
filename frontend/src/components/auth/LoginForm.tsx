@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ApiError } from "@/lib/api";
-import { useAuth } from "./AuthProvider";
+import { TwoFactorChallenge, useAuth } from "./AuthProvider";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { Logo } from "@/components/ui/Logo";
 
@@ -18,9 +18,11 @@ function safeNext(value: string | null): string {
 export function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, issue, login } = useAuth();
+  const { user, issue, login, verifyTwoFactor } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [challenge, setChallenge] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const next = safeNext(searchParams.get("next"));
@@ -38,10 +40,33 @@ export function LoginForm() {
       router.replace(next);
       router.refresh();
     } catch (cause) {
+      if (cause instanceof TwoFactorChallenge) {
+        setChallenge(cause.challengeToken);
+        setCode("");
+        return;
+      }
       setError(
         cause instanceof ApiError
           ? cause.message
           : "Could not sign in. Try again."
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const verify = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!challenge) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      await verifyTwoFactor(challenge, code.trim());
+      router.replace(next);
+      router.refresh();
+    } catch (cause) {
+      setError(
+        cause instanceof ApiError ? cause.message : "Could not verify the code."
       );
     } finally {
       setSubmitting(false);
@@ -123,12 +148,16 @@ export function LoginForm() {
         </div>
 
         <div className="mx-auto w-full max-w-[380px]">
-          <p className="eyebrow">Account</p>
+          <p className="eyebrow">
+            {challenge ? "Two-factor check" : "Account"}
+          </p>
           <h2 className="font-display mt-2 text-[34px] font-extrabold leading-none tracking-[-0.02em] text-ink">
-            Welcome back
+            {challenge ? "Enter your code" : "Welcome back"}
           </h2>
           <p className="mt-2.5 text-[12px] leading-5 text-muted">
-            Sign in with the email address your account was created with.
+            {challenge
+              ? "Open your authenticator app and enter the six-digit code for PaLaro."
+              : "Sign in with the email address your account was created with."}
           </p>
 
           {(error || (issue && issue.status !== 401)) && (
@@ -140,60 +169,108 @@ export function LoginForm() {
             </div>
           )}
 
-          <form onSubmit={submit} className="mt-6 flex flex-col gap-4">
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
-                Email
-              </span>
-              <input
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                autoComplete="email"
-                required
-                autoFocus
-                placeholder="you@example.com"
-                className="control w-full"
-              />
-            </label>
+          <form
+            onSubmit={challenge ? verify : submit}
+            className="mt-6 flex flex-col gap-4"
+          >
+            {challenge ? (
+              <label className="flex flex-col gap-1.5">
+                <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+                  Authentication code
+                </span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={code}
+                  onChange={(event) =>
+                    setCode(event.target.value.replace(/\D/g, ""))
+                  }
+                  required
+                  autoFocus
+                  placeholder="123456"
+                  className="control w-full text-center font-mono text-[18px] tracking-[0.4em] tabular-nums"
+                />
+              </label>
+            ) : (
+              <>
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+                    Email
+                  </span>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    autoComplete="email"
+                    required
+                    autoFocus
+                    placeholder="you@example.com"
+                    className="control w-full"
+                  />
+                </label>
 
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
-                Password
-              </span>
-              <input
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                autoComplete="current-password"
-                required
-                placeholder="Your password"
-                className="control w-full"
-              />
-            </label>
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+                    Password
+                  </span>
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    autoComplete="current-password"
+                    required
+                    placeholder="Your password"
+                    className="control w-full"
+                  />
+                </label>
+              </>
+            )}
 
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || (Boolean(challenge) && code.length !== 6)}
               className="btn btn-primary mt-1 min-h-11 w-full text-[12px] font-bold uppercase tracking-[0.08em]"
             >
-              {submitting ? "Signing in…" : "Sign in"}
+              {submitting
+                ? challenge
+                  ? "Verifying…"
+                  : "Signing in…"
+                : challenge
+                  ? "Verify and sign in"
+                  : "Sign in"}
             </button>
           </form>
 
-          <div className="mt-6 rounded-lg border border-line bg-surface-muted/40 p-3.5">
-            <p className="text-[11px] leading-5 text-muted">
-              Have an invitation link?{" "}
-              <Link href="/activate" className="text-link">
-                Activate your account
-              </Link>
-              .
-            </p>
-            <p className="mt-1 text-[10px] leading-4 text-muted">
-              There is no public sign-up. Contact the administrator if you need
-              access.
-            </p>
-          </div>
+          {challenge ? (
+            <button
+              type="button"
+              onClick={() => {
+                setChallenge(null);
+                setCode("");
+                setError(null);
+              }}
+              className="mt-4 text-[11px] font-medium text-link"
+            >
+              Use a different account
+            </button>
+          ) : (
+            <div className="mt-6 rounded-lg border border-line bg-surface-muted/40 p-3.5">
+              <p className="text-[11px] leading-5 text-muted">
+                Have an invitation link?{" "}
+                <Link href="/activate" className="text-link">
+                  Activate your account
+                </Link>
+                .
+              </p>
+              <p className="mt-1 text-[10px] leading-4 text-muted">
+                There is no public sign-up. Contact the administrator if you
+                need access.
+              </p>
+            </div>
+          )}
 
           <p className="mt-6 text-center text-[9.5px] font-semibold uppercase tracking-[0.14em] text-muted">
             Invite-only access · Season 2026

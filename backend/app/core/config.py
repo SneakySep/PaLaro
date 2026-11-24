@@ -32,6 +32,28 @@ class Settings(BaseSettings):
     auth_invite_hours: int = 72
     auth_login_max_attempts: int = 5
     auth_login_lock_minutes: int = 15
+    admin_require_2fa: bool = True
+    auth_two_factor_challenge_minutes: int = 10
+    auth_two_factor_max_attempts: int = 5
+
+    # Email delivery. Works with any SMTP provider (Resend, Postmark, SES...).
+    # Leave smtp_host empty to keep the copyable-link invite flow only.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_from_name: str = "PaLaro"
+    smtp_starttls: bool = True
+    smtp_timeout_seconds: float = 20.0
+    public_app_url: str = "http://localhost:3000"
+
+    # Stripe billing. Disabled until a secret key and webhook secret are set.
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""
+    stripe_checkout_success_url: str = ""
+    stripe_checkout_cancel_url: str = ""
+    billing_access_days: int = 30
 
     # ML
     model_version: str = "0.1.0"
