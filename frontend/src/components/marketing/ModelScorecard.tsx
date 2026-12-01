@@ -1,0 +1,63 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+
+import { getPublicModel } from "@/lib/api";
+
+function metric(value: number | null | undefined, digits = 3): string {
+  return value == null ? "—" : value.toFixed(digits);
+}
+
+export function ModelScorecard() {
+  const modelQuery = useQuery({
+    queryKey: ["public", "model"],
+    queryFn: getPublicModel,
+    staleTime: 10 * 60_000,
+  });
+  const model = modelQuery.data;
+
+  return (
+    <div className="grid gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-4">
+      {[
+        {
+          label: "Hold-out accuracy",
+          value:
+            model?.accuracy != null
+              ? `${(model.accuracy * 100).toFixed(1)}%`
+              : "—",
+          hint: "Chronological split",
+        },
+        {
+          label: "ROC AUC",
+          value: metric(model?.roc_auc),
+          hint: "Discrimination",
+        },
+        {
+          label: "Log loss",
+          value: metric(model?.log_loss),
+          hint: "Lower is better",
+        },
+        {
+          label: "Features",
+          value: model?.n_features != null ? String(model.n_features) : "—",
+          hint: model?.version ? `v${model.version}` : "Model version",
+        },
+      ].map((item) => (
+        <div key={item.label} className="bg-surface px-4 py-4">
+          <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+            {item.label}
+          </p>
+          <p className="stat-value mt-2 text-[28px] text-ink">
+            {modelQuery.isLoading ? "…" : item.value}
+          </p>
+          <p
+            className="mt-1 truncate text-[9.5px] text-muted"
+            title={item.hint}
+          >
+            {item.hint}
+          </p>
+        </div>
+      ))}
+    </div>
+  );
+}

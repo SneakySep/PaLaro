@@ -3,12 +3,19 @@ import type {
   AccountSession,
   AdminAccount,
   AdminAccountDetail,
+  AdminFunnel,
+  AdminInvoiceRow,
+  AdminRevenue,
   AdminSettings,
+  AdminSubscriptionRow,
   AdminSystemHealth,
+  AdminWaitlistEntry,
+  AdminWebhookEvent,
   AuditEvent,
   AuthResponse,
   BillingCatalog,
   BillingCheckout,
+  BillingHistory,
   Game,
   HealthResponse,
   InviteResponse,
@@ -18,6 +25,9 @@ import type {
   Plan,
   PropDates,
   PropsSlate,
+  PublicConfig,
+  PublicModel,
+  PublicPreview,
   Season,
   Team,
   TeamDetail,
@@ -319,13 +329,187 @@ export async function getBillingCatalog(): Promise<BillingCatalog> {
   return apiJson<BillingCatalog>("/api/v1/billing/plans");
 }
 
+export async function getBillingHistory(): Promise<BillingHistory> {
+  return apiJson<BillingHistory>("/api/v1/billing/invoices");
+}
+
 export async function startBillingCheckout(
-  planKey: string
+  planKey: string,
+  method = "card",
+  interval = "month"
 ): Promise<BillingCheckout> {
   return apiJson<BillingCheckout>("/api/v1/billing/checkout", {
     method: "POST",
-    ...jsonBody({ plan_key: planKey }),
+    ...jsonBody({ plan_key: planKey, method, interval }),
   });
+}
+
+export async function openBillingPortal(): Promise<{ url: string }> {
+  return apiJson<{ url: string }>("/api/v1/billing/portal", {
+    method: "POST",
+  });
+}
+
+export async function cancelBillingSubscription(): Promise<{
+  status: string;
+  cancel_at_period_end: boolean;
+  access_expires_at: string | null;
+}> {
+  return apiJson("/api/v1/billing/cancel", { method: "POST" });
+}
+
+export async function resumeBillingSubscription(): Promise<{
+  status: string;
+  cancel_at_period_end: boolean;
+}> {
+  return apiJson("/api/v1/billing/resume", { method: "POST" });
+}
+
+/* ---------- Public marketing ---------- */
+
+export async function getPublicConfig(): Promise<PublicConfig> {
+  return apiJson<PublicConfig>("/api/v1/public/config");
+}
+
+export async function getPublicPlans(): Promise<{
+  currency: string;
+  access_days: number;
+  plans: Plan[];
+}> {
+  return apiJson("/api/v1/public/plans");
+}
+
+export async function getPublicPreview(): Promise<PublicPreview> {
+  return apiJson<PublicPreview>("/api/v1/public/preview");
+}
+
+export async function getPublicModel(): Promise<PublicModel> {
+  return apiJson<PublicModel>("/api/v1/public/model");
+}
+
+export async function joinWaitlist(input: {
+  email: string;
+  name?: string;
+  note?: string;
+  source?: string;
+  captcha_token?: string;
+}): Promise<{ status: string; message: string }> {
+  return apiJson("/api/v1/public/waitlist", {
+    method: "POST",
+    ...jsonBody(input),
+  });
+}
+
+/* ---------- Self-serve account ---------- */
+
+export async function signup(input: {
+  email: string;
+  password: string;
+  name?: string;
+  accept_terms: boolean;
+  age_confirmed: boolean;
+  marketing_opt_in?: boolean;
+  captcha_token?: string;
+  access_code?: string;
+  utm_source?: string;
+  utm_medium?: string;
+  utm_campaign?: string;
+}): Promise<{ status: string; message: string }> {
+  return apiJson(
+    "/api/v1/auth/signup",
+    { method: "POST", ...jsonBody(input) },
+    { notifyUnauthorized: false }
+  );
+}
+
+export async function verifyEmail(
+  token: string
+): Promise<{ status: string; email: string }> {
+  return apiJson(
+    "/api/v1/auth/verify-email",
+    { method: "POST", ...jsonBody({ token }) },
+    { notifyUnauthorized: false }
+  );
+}
+
+export async function resendVerification(
+  email: string,
+  captchaToken?: string
+): Promise<{ status: string; message: string }> {
+  return apiJson(
+    "/api/v1/auth/resend-verification",
+    {
+      method: "POST",
+      ...jsonBody({ email, captcha_token: captchaToken }),
+    },
+    { notifyUnauthorized: false }
+  );
+}
+
+export async function forgotPassword(
+  email: string,
+  captchaToken?: string
+): Promise<{ status: string; message: string }> {
+  return apiJson(
+    "/api/v1/auth/forgot-password",
+    {
+      method: "POST",
+      ...jsonBody({ email, captcha_token: captchaToken }),
+    },
+    { notifyUnauthorized: false }
+  );
+}
+
+export async function resetPassword(
+  token: string,
+  password: string
+): Promise<{ status: string; message: string }> {
+  return apiJson(
+    "/api/v1/auth/reset-password",
+    { method: "POST", ...jsonBody({ token, password }) },
+    { notifyUnauthorized: false }
+  );
+}
+
+export async function acceptTerms(
+  document: "terms" | "privacy",
+  version: string
+): Promise<{ ok: boolean; document: string; version: string }> {
+  return apiJson("/api/v1/auth/accept-terms", {
+    method: "POST",
+    ...jsonBody({ document, version }),
+  });
+}
+
+export async function deleteAccount(
+  password: string,
+  confirmation: string,
+  reason = ""
+): Promise<{ status: string; message: string }> {
+  return apiJson("/api/v1/auth/delete", {
+    method: "POST",
+    ...jsonBody({ password, confirmation, reason }),
+  });
+}
+
+export async function downloadAccountExport(): Promise<void> {
+  const response = await apiFetch("/api/v1/auth/export");
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "palaro-account.json";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function createRecoveryCodes(): Promise<{
+  codes: string[];
+  message: string;
+}> {
+  return apiJson("/api/v1/auth/2fa/recovery-codes", { method: "POST" });
 }
 
 export async function changePassword(
@@ -487,4 +671,62 @@ export async function revokeAdminUserSessions(id: number): Promise<void> {
 
 export async function getAuditEvents(limit = 50): Promise<AuditEvent[]> {
   return apiJson<AuditEvent[]>(`/api/v1/admin/audit?limit=${limit}`);
+}
+
+export async function getAdminRevenue(): Promise<AdminRevenue> {
+  return apiJson<AdminRevenue>("/api/v1/admin/revenue");
+}
+
+export async function getAdminSubscriptions(
+  status?: string
+): Promise<AdminSubscriptionRow[]> {
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  return apiJson<AdminSubscriptionRow[]>(
+    `/api/v1/admin/subscriptions${query}`
+  );
+}
+
+export async function getAdminInvoices(
+  limit = 100
+): Promise<AdminInvoiceRow[]> {
+  return apiJson<AdminInvoiceRow[]>(`/api/v1/admin/invoices?limit=${limit}`);
+}
+
+export async function refundAdminPayment(
+  paymentId: number,
+  amountCents: number,
+  reason = ""
+): Promise<{
+  id: number;
+  status: string;
+  amount_cents: number;
+  provider_refund_id: string | null;
+}> {
+  return apiJson(`/api/v1/admin/payments/${paymentId}/refund`, {
+    method: "POST",
+    ...jsonBody({ amount_cents: amountCents, reason }),
+  });
+}
+
+export async function getAdminWebhooks(
+  status?: string
+): Promise<AdminWebhookEvent[]> {
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  return apiJson<AdminWebhookEvent[]>(`/api/v1/admin/webhooks${query}`);
+}
+
+export async function replayAdminWebhook(
+  eventId: number
+): Promise<{ applied: boolean; status: string }> {
+  return apiJson(`/api/v1/admin/webhooks/${eventId}/replay`, {
+    method: "POST",
+  });
+}
+
+export async function getAdminWaitlist(): Promise<AdminWaitlistEntry[]> {
+  return apiJson<AdminWaitlistEntry[]>("/api/v1/admin/waitlist");
+}
+
+export async function getAdminFunnel(days = 30): Promise<AdminFunnel> {
+  return apiJson<AdminFunnel>(`/api/v1/admin/funnel?days=${days}`);
 }

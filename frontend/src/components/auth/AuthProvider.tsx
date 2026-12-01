@@ -18,6 +18,7 @@ import {
   verifyTwoFactorLogin,
 } from "@/lib/api";
 import type { Account } from "@/lib/types";
+import { isPublicPath } from "@/lib/public-routes";
 
 export class TwoFactorChallenge extends Error {
   readonly challengeToken: string;
@@ -99,10 +100,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    // Login and activation do not need a session probe. Only probe there when
-    // a CSRF cookie suggests this browser may already be signed in.
+    // Public pages do not need a session probe. Only probe there when a CSRF
+    // cookie suggests this browser may already be signed in.
     const path = window.location.pathname;
-    const isPublic = path === "/login" || path === "/activate";
+    const isPublic = isPublicPath(path);
     const hasCsrf = document.cookie
       .split(";")
       .some((chunk) => chunk.trim().startsWith("palaro_csrf="));

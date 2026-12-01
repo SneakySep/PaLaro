@@ -11,6 +11,7 @@ from app.api.deps import require_admin
 from app.core.config import settings
 from app.core.security import ensure_utc
 from app.db.session import get_db
+from app.models.account import AnalyticsEvent, Waitlist
 from app.models.auth import (
     AuditEvent,
     Entitlement,
@@ -19,6 +20,7 @@ from app.models.auth import (
     User,
     UserSession,
 )
+from app.models.billing import Invoice, Payment, Subscription, WebhookEvent
 from app.services.admin_health import get_admin_health
 from app.services.auth import (
     client_ip,
@@ -27,6 +29,12 @@ from app.services.auth import (
     record_audit,
     revoke_all_sessions,
     user_payload,
+)
+from app.services.billing import (
+    BillingError,
+    apply_event,
+    refund_payment,
+    revenue_summary,
 )
 from app.services.mail import MailError, mail_configured, send_invite_email
 from app.services.plans import ensure_default_plans, plan_dict
@@ -663,3 +671,278 @@ def list_audit(
         }
         for event, actor_email, target_email in rows
     ]
+
+
+# ---------------------------------------------------------------------------
+# Revenue, billing, and webhook operations
+# ---------------------------------------------------------------------------
+
+
+def _iso(value):
+    value = ensure_utc(value)
+    return value.isoformat() if value else None
+
+
+@router.get("/admin/revenue")
+def admin_revenue(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> dict:
+    summary = revenue_summary(db)
+    recent_payments = (
+        db.execute(
+            select(Payment, User.email)
+            .outerjoin(User, Payment.user_id == User.id)
+            .order_by(Payment.created_at.desc())
+            .limit(25)
+        )
+        .all()
+    )
+    summary["recent_payments"] = [
+        {
+            "id": payment.id,
+            "email": email,
+            "provider": payment.provider,
+            "method": payment.method,
+            "status": payment.status,
+            "currency": payment.currency,
+            "amount_cents": payment.amount_cents,
+            "refunded_cents": payment.refunded_cents,
+            "paid_at": _iso(payment.paid_at),
+        }
+        for payment, email in recent_payments
+    ]
+    return summary
+
+
+@router.get("/admin/subscriptions")
+def admin_subscriptions(
+    status: str | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> list[dict]:
+    conditions = []
+    if status:
+        conditions.append(Subscription.status == status)
+    rows = (
+        db.execute(
+            select(Subscription, User.email)
+            .outerjoin(User, Subscription.user_id == User.id)
+            .where(*conditions)
+            .order_by(Subscription.created_at.desc())
+            .limit(limit)
+        )
+        .all()
+    )
+    return [
+        {
+            "id": subscription.id,
+            "email": email,
+            "provider": subscription.provider,
+            "status": subscription.status,
+            "plan_id": subscription.plan_id,
+            "current_period_end": _iso(subscription.current_period_end),
+            "cancel_at_period_end": subscription.cancel_at_period_end,
+            "created_at": _iso(subscription.created_at),
+        }
+        for subscription, email in rows
+    ]
+
+
+@router.get("/admin/invoices")
+def admin_invoices(
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> list[dict]:
+    rows = (
+        db.execute(
+            select(Invoice, User.email)
+            .outerjoin(User, Invoice.user_id == User.id)
+            .order_by(Invoice.created_at.desc())
+            .limit(limit)
+        )
+        .all()
+    )
+    return [
+        {
+            "id": invoice.id,
+            "number": invoice.number,
+            "email": email,
+            "provider": invoice.provider,
+            "status": invoice.status,
+            "currency": invoice.currency,
+            "total_cents": invoice.total_cents,
+            "amount_refunded_cents": invoice.amount_refunded_cents,
+            "paid_at": _iso(invoice.paid_at),
+            "created_at": _iso(invoice.created_at),
+        }
+        for invoice, email in rows
+    ]
+
+
+class RefundRequest(BaseModel):
+    amount_cents: int = Field(gt=0)
+    reason: str = Field(default="", max_length=500)
+
+
+@router.post("/admin/payments/{payment_id}/refund")
+def admin_refund_payment(
+    payment_id: int,
+    payload: RefundRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+) -> dict:
+    payment = db.get(Payment, payment_id)
+    if payment is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "payment_not_found", "message": "Payment not found."},
+        )
+    try:
+        refund = refund_payment(
+            db,
+            payment,
+            amount_cents=payload.amount_cents,
+            reason=payload.reason,
+            admin_user_id=admin.id,
+        )
+    except BillingError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message},
+        ) from exc
+    record_audit(
+        db,
+        actor_user_id=admin.id,
+        target_user_id=payment.user_id,
+        action="admin_refund_issued",
+        details={"payment_id": payment.id, "amount_cents": payload.amount_cents},
+        ip=client_ip(request),
+    )
+    db.commit()
+    return {
+        "id": refund.id,
+        "status": refund.status,
+        "amount_cents": refund.amount_cents,
+        "provider_refund_id": refund.provider_refund_id,
+    }
+
+
+@router.get("/admin/webhooks")
+def admin_webhooks(
+    status: str | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> list[dict]:
+    conditions = []
+    if status:
+        conditions.append(WebhookEvent.status == status)
+    rows = (
+        db.execute(
+            select(WebhookEvent)
+            .where(*conditions)
+            .order_by(WebhookEvent.received_at.desc())
+            .limit(limit)
+        )
+        .scalars()
+        .all()
+    )
+    return [
+        {
+            "id": row.id,
+            "provider": row.provider,
+            "event_id": row.event_id,
+            "event_type": row.event_type,
+            "status": row.status,
+            "attempts": row.attempts,
+            "last_error": row.last_error,
+            "received_at": _iso(row.received_at),
+            "processed_at": _iso(row.processed_at),
+        }
+        for row in rows
+    ]
+
+
+@router.post("/admin/webhooks/{event_id}/replay")
+def admin_replay_webhook(
+    event_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+) -> dict:
+    record = db.get(WebhookEvent, event_id)
+    if record is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "event_not_found", "message": "Event not found."},
+        )
+    if record.status == "processed":
+        return {"applied": False, "status": "already_processed"}
+    record.status = "received"
+    record.last_error = ""
+    db.commit()
+    try:
+        applied = apply_event(db, record.payload or {}, provider=record.provider)
+    except BillingError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message},
+        ) from exc
+    record_audit(
+        db,
+        actor_user_id=admin.id,
+        target_user_id=None,
+        action="admin_webhook_replayed",
+        details={"event_id": record.event_id, "provider": record.provider},
+    )
+    db.commit()
+    db.refresh(record)
+    return {"applied": applied, "status": record.status}
+
+
+@router.get("/admin/waitlist")
+def admin_waitlist(
+    limit: int = Query(default=200, ge=1, le=1000),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> list[dict]:
+    rows = (
+        db.execute(
+            select(Waitlist).order_by(Waitlist.created_at.desc()).limit(limit)
+        )
+        .scalars()
+        .all()
+    )
+    return [
+        {
+            "id": row.id,
+            "email": row.email,
+            "name": row.name,
+            "source": row.source,
+            "note": row.note,
+            "created_at": _iso(row.created_at),
+        }
+        for row in rows
+    ]
+
+
+@router.get("/admin/funnel")
+def admin_funnel(
+    days: int = Query(default=30, ge=1, le=365),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> dict:
+    since = datetime.now(UTC) - timedelta(days=days)
+    rows = db.execute(
+        select(AnalyticsEvent.event, func.count(AnalyticsEvent.id))
+        .where(AnalyticsEvent.created_at >= since)
+        .group_by(AnalyticsEvent.event)
+        .order_by(func.count(AnalyticsEvent.id).desc())
+    ).all()
+    return {
+        "days": days,
+        "events": {event: int(count) for event, count in rows},
+    }

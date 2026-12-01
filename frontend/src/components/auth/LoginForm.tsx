@@ -4,14 +4,15 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ApiError } from "@/lib/api";
+import { APP_HOME, isPublicPath } from "@/lib/public-routes";
 import { TwoFactorChallenge, useAuth } from "./AuthProvider";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { Logo } from "@/components/ui/Logo";
 
 function safeNext(value: string | null): string {
-  if (!value) return "/";
-  if (!value.startsWith("/") || value.startsWith("//")) return "/";
-  if (value.startsWith("/login") || value.startsWith("/activate")) return "/";
+  if (!value) return APP_HOME;
+  if (!value.startsWith("/") || value.startsWith("//")) return APP_HOME;
+  if (value === "/" || isPublicPath(value.split("?")[0])) return APP_HOME;
   return value;
 }
 
@@ -105,7 +106,7 @@ export function LoginForm() {
         <div className="relative my-auto max-w-xl py-12 lg:py-16">
           <p className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[9.5px] font-bold uppercase tracking-[0.18em] text-league-muted">
             <span className="h-1.5 w-1.5 rounded-full bg-signal" aria-hidden="true" />
-            Members only
+            NBA analytics · Philippines
           </p>
           <h1 className="font-display mt-5 text-[46px] font-black leading-[0.92] tracking-[-0.02em] text-white sm:text-[64px] xl:text-[76px]">
             The slate,
@@ -114,15 +115,15 @@ export function LoginForm() {
           </h1>
           <p className="mt-5 max-w-md text-[13px] leading-6 text-league-muted">
             Game predictions, player projections, and correlated parlay pricing
-            in one broadcast-style workspace. Accounts are issued by the PaLaro
-            team, so every seat is intentional.
+            in one broadcast-style workspace. Pick a plan, get 30 days of
+            access, and cancel whenever you want.
           </p>
 
           <div className="mt-8 grid max-w-md grid-cols-3 gap-px overflow-hidden rounded-lg border border-white/10 bg-white/10">
             {[
               ["Model", "XGBoost"],
               ["Markets", "Props + ML"],
-              ["Access", "Invite only"],
+              ["Access", "30 days"],
             ].map(([label, value]) => (
               <div key={label} className="bg-league px-3 py-3">
                 <p className="text-[8.5px] font-bold uppercase tracking-[0.14em] text-league-muted">
@@ -160,7 +161,7 @@ export function LoginForm() {
           <p className="mt-2.5 text-[12px] leading-5 text-muted">
             {challenge
               ? "Open your authenticator app and enter the six-digit code for PaLaro."
-              : "Sign in with the email address your account was created with."}
+              : "Sign in to your PaLaro account to see tonight's slate."}
           </p>
 
           {(error || (issue && issue.status !== 401)) && (
@@ -216,8 +217,16 @@ export function LoginForm() {
                 </label>
 
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
-                    Password
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+                      Password
+                    </span>
+                    <Link
+                      href="/forgot-password"
+                      className="text-[10px] font-medium text-link"
+                    >
+                      Forgot password?
+                    </Link>
                   </span>
                   <input
                     type="password"
@@ -260,23 +269,42 @@ export function LoginForm() {
               Use a different account
             </button>
           ) : (
-            <div className="mt-6 rounded-lg border border-line bg-surface-muted/40 p-3.5">
-              <p className="text-[11px] leading-5 text-muted">
-                Have an invitation link?{" "}
-                <Link href="/activate" className="text-link">
-                  Activate your account
+            <>
+              <div className="mt-6 rounded-lg border border-line bg-surface-muted/40 p-3.5">
+                <p className="text-[11px] leading-5 text-muted">
+                  New to PaLaro?{" "}
+                  <Link href="/signup" className="text-link">
+                    Create an account
+                  </Link>{" "}
+                  and pick a plan.
+                </p>
+                <p className="mt-1 text-[10px] leading-4 text-muted">
+                  Have an invitation from the team?{" "}
+                  <Link href="/activate" className="text-link">
+                    Activate it here
+                  </Link>
+                  .
+                </p>
+              </div>
+
+              <div className="mt-4 flex items-center justify-center gap-2 text-[10px] text-muted">
+                <Link href="/pricing" className="hover:text-ink">
+                  Plans and pricing
                 </Link>
-                .
-              </p>
-              <p className="mt-1 text-[10px] leading-4 text-muted">
-                There is no public sign-up. Contact the administrator if you
-                need access.
-              </p>
-            </div>
+                <span aria-hidden="true">·</span>
+                <Link href="/legal/terms" className="hover:text-ink">
+                  Terms
+                </Link>
+                <span aria-hidden="true">·</span>
+                <Link href="/legal/privacy" className="hover:text-ink">
+                  Privacy
+                </Link>
+              </div>
+            </>
           )}
 
           <p className="mt-6 text-center text-[9.5px] font-semibold uppercase tracking-[0.14em] text-muted">
-            Invite-only access · Season 2026
+            18+ only · Play responsibly · Season 2026
           </p>
         </div>
       </section>

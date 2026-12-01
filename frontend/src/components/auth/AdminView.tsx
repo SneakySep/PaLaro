@@ -28,6 +28,7 @@ import { SectionHeader } from "@/components/ui/SectionHeader";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { AdminHealthPanel } from "@/components/admin/AdminHealthPanel";
+import { AdminRevenueView } from "@/components/admin/AdminRevenueView";
 import { AdminUserDrawer } from "@/components/admin/AdminUserDrawer";
 
 function formatDate(value: string | null): string {
@@ -109,6 +110,7 @@ export function AdminView() {
   const [copied, setCopied] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
+  const [view, setView] = useState<"access" | "revenue">("access");
   const [confirmAction, setConfirmAction] = useState<{
     kind: "suspend" | "reset" | "revoke";
     id: number;
@@ -275,6 +277,10 @@ export function AdminView() {
     );
   }
 
+  if (view === "revenue") {
+    return <AdminRevenueView onBack={() => setView("access")} />;
+  }
+
   return (
     <div className="relative flex flex-1 flex-col bg-canvas">
       <div className="pointer-events-none absolute inset-x-0 top-0 h-[440px] overflow-hidden">
@@ -287,10 +293,17 @@ export function AdminView() {
           title="Users and access"
           description="Create accounts, set a plan and an access window, then send the single-use activation link. Sessions are revoked server-side when access is suspended or reset."
           action={
-            <div className="flex items-center gap-2 text-[10.5px] text-muted">
+            <div className="flex flex-wrap items-center gap-3 text-[10.5px] text-muted">
               <span>{users.length} listed</span>
               <span aria-hidden="true">·</span>
               <span>{plans.length} plans</span>
+              <button
+                type="button"
+                onClick={() => setView("revenue")}
+                className="btn min-h-9"
+              >
+                Revenue
+              </button>
             </div>
           }
         />

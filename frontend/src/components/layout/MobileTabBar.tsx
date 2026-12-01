@@ -52,9 +52,14 @@ function Icon({ name }: { name: "games" | "props" | "teams" | "account" }) {
 }
 
 const ITEMS = [
-  { href: "/", label: "Games", icon: "games" as const, tab: null },
   {
-    href: "/?tab=props",
+    href: "/dashboard",
+    label: "Games",
+    icon: "games" as const,
+    tab: null,
+  },
+  {
+    href: "/dashboard?tab=props",
     label: "Props",
     icon: "props" as const,
     tab: "props",
@@ -85,9 +90,9 @@ function TabBar() {
               ? pathname.startsWith("/teams")
               : item.href === "/account"
                 ? pathname === "/account"
-                : item.href === "/"
-                  ? pathname === "/" && !tab
-                  : pathname === "/" && tab === item.tab;
+                : item.href === "/dashboard"
+                  ? pathname.startsWith("/dashboard") && !tab
+                  : pathname.startsWith("/dashboard") && tab === item.tab;
 
           return (
             <li key={item.href} className="relative">

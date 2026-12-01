@@ -1,13 +1,8 @@
 # PaLaro production deployment
 
 PaLaro runs on one Linux VPS with Docker Compose, Caddy for TLS, and host cron
-for the daily odds snapshot. This is the smallest setup that keeps Postgres
-private, serves the API and Next.js on one origin, and renews certificates
-automatically.
-
-Windows Docker Desktop and Task Scheduler are local-development conveniences
-only. The scheduled task requires an interactive session because Docker Desktop
-does not run in session 0; production uses Linux cron instead.
+for the daily odds snapshot. Postgres stays private; the API and Next.js app
+share one origin so session cookies and CSRF work without wildcard CORS.
 
 ```
 Internet :80/:443
@@ -19,8 +14,9 @@ Internet :80/:443
                                           db:5432 (Postgres, private)
 ```
 
-Only Caddy publishes ports. Postgres and the app containers share the compose
-network.
+Only Caddy publishes ports. The app is self-serve: public marketing and legal
+pages, open signup with email verification, card subscriptions or one-time
+e-wallet passes, and an account area for billing and data controls.
 
 ## 1. Prerequisites
 
@@ -30,6 +26,7 @@ network.
   `curl -fsSL https://get.docker.com | sh`
 - Ports `80` and `443` open in the provider firewall. Do not expose `5432`,
   `8000`, or `3000`.
+- A domain you control, plus a support mailbox you actually monitor.
 
 ## 2. Check out and configure
 
@@ -45,22 +42,24 @@ chmod 600 .env.production
 
 Edit `.env.production` and set at minimum:
 
-- `PALARO_DOMAIN` and `PUBLIC_APP_URL` (same host, HTTPS).
+- `PALARO_DOMAIN`, `PUBLIC_APP_URL`, `PUBLIC_APP_NAME`, `SUPPORT_EMAIL`.
 - `POSTGRES_PASSWORD` and the matching, URL-encoded `DATABASE_URL`.
 - `CORS_ORIGINS` (exact frontend origin).
-- `ODDS_API_KEY` if the odds sync should call The Odds API.
-- SMTP settings if invitations should be emailed.
-- Stripe keys if self-service renewal is enabled.
 - `AUTH_COOKIE_SECURE=true` and `ADMIN_REQUIRE_2FA=true`.
+- `SIGNUP_ENABLED=true` only after SMTP and Turnstile are working.
+- `TERMS_VERSION` / `PRIVACY_VERSION` after your legal review.
+- SMTP settings so verification and reset emails actually arrive.
+- Stripe and/or PayMongo keys if online checkout should be enabled.
+- `ODDS_API_KEY` if the odds sync should call The Odds API.
 
-The admin/API containers read this file directly; Compose interpolation also
-reads it through `--env-file`.
+The API container reads this file directly; Compose interpolation also reads it
+through `--env-file`.
 
 ### Email
 
-Any SMTP provider works. The invite UI shows a **Send email** checkbox only
-when `SMTP_HOST` and `SMTP_FROM` are set, and the copyable activation link stays
-available as a fallback if delivery fails.
+Self-serve signup, password reset, and receipts need working email delivery.
+Any SMTP provider works. Leave `SMTP_HOST` empty only for an invite-only
+deployment where an admin copies activation links by hand.
 
 | Provider | Host | Username | Password |
 | --- | --- | --- | --- |
@@ -69,34 +68,84 @@ available as a fallback if delivery fails.
 | Amazon SES | `email-smtp.<region>.amazonaws.com` | SMTP username | SMTP password |
 
 Port `587` with STARTTLS is the default. Verify the sending domain with the
-provider before inviting customers.
+provider before opening signup. `EMAIL_SEND_INLINE=true` attempts delivery on
+the request that queued the message; failed rows stay in `email_outbox` for the
+retry job. Install it once on the host:
 
-### Stripe Checkout
+```bash
+chmod +x /opt/palaro/deploy/palaro-email.sh
+sudo crontab -e
+```
 
-Billing is feature-flagged: it stays disabled until both
-`STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` are set. Access is granted only
-by a signed webhook, never by the browser redirect.
+```cron
+*/5 * * * * /opt/palaro/deploy/palaro-email.sh
+```
 
-1. In the Stripe dashboard, create the product/prices conceptually as one-time
-   payments. PaLaro sends inline `price_data` from the `plans` table, so no
-   Stripe Price IDs are required; the seeded amounts are $9, $29, and $79.
-2. Add a webhook endpoint: `https://<domain>/api/v1/billing/webhook`.
-3. Subscribe to:
+The job retries queued and failed rows up to five times and logs to
+`/var/log/palaro/email-outbox.log`. Inspect `email_outbox.last_error` when a
+customer reports a missing message.
+
+### Turnstile
+
+Create a Cloudflare Turnstile widget for the production hostname and set both
+`TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`. When both are present, signup,
+resend-verification, and forgot-password require a valid token. The widget is
+optional in development; leave both empty to disable the check.
+
+### Legal pages
+
+The app ships Terms, Privacy, and Refund pages at `/legal/*`. Review them with
+Philippine counsel before launch, then set `TERMS_VERSION` and
+`PRIVACY_VERSION` to the versions you actually published. Signup stores the
+accepted versions. Keep the support address current; it appears on every page.
+
+### Billing
+
+Prices live in the `plans` table and are seeded by the migration:
+Starter ₱299, Pro ₱799, Elite ₱1,999 per 30-day access period. Card checkouts
+create a Stripe subscription that renews monthly; GCash, Maya, and QR Ph create
+one-time 30-day passes through PayMongo. Access is granted only by a verified
+webhook, never by the browser redirect.
+
+**Stripe**
+
+1. Add a webhook endpoint: `https://<domain>/api/v1/billing/webhook`.
+2. Subscribe to:
    - `checkout.session.completed`
    - `checkout.session.async_payment_succeeded`
    - `checkout.session.async_payment_failed`
    - `checkout.session.expired`
-4. Copy the endpoint's signing secret into `STRIPE_WEBHOOK_SECRET`.
-5. Restart the API. `GET /api/v1/admin/settings` should report
-   `billing_enabled: true`.
+   - `customer.subscription.created`
+   - `customer.subscription.updated`
+   - `customer.subscription.deleted`
+   - `customer.subscription.paused`
+   - `customer.subscription.resumed`
+   - `invoice.paid`
+   - `invoice.payment_succeeded`
+   - `invoice.payment_failed`
+3. Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`.
+4. Restart the API. `GET /api/v1/admin/revenue` should show live totals, and
+   the account page should offer card checkout.
 
-For local testing, `stripe listen --forward-to localhost:8000/api/v1/billing/webhook`
-prints a different CLI signing secret; use that value in the local
-`backend/.env`.
+PaLaro sends inline `price_data`; no Stripe Price IDs are required. Stripe
+remains the source of truth for payment objects. Use the Stripe CLI locally:
+`stripe listen --forward-to localhost:8000/api/v1/billing/webhook` and put the
+printed CLI signing secret in `backend/.env`.
 
-Each purchase adds `BILLING_ACCESS_DAYS` (30) days at the purchased tier, from
-the later of now and the current expiry. Upgrades are allowed; downgrades are
-admin-only. Suspended accounts are not reactivated by a purchase.
+**PayMongo**
+
+1. Add a webhook endpoint: `https://<domain>/api/v1/billing/webhook/paymongo`.
+2. Subscribe to `checkout_session.payment.paid`,
+   `checkout_session.payment.failed`, `payment.paid`, and `payment.failed`.
+3. Set `PAYMONGO_SECRET_KEY`, `PAYMONGO_PUBLIC_KEY`, and
+   `PAYMONGO_WEBHOOK_SECRET`.
+4. Set `BILLING_PROVIDER=paymongo` if e-wallets should be the default surface,
+   or leave `stripe` and let both providers appear when both are configured.
+
+`BILLING_PROVIDER=manual` keeps checkout disabled; admins can still create or
+extend accounts from the admin workspace. Prices are shown in Philippine pesos
+and are tax-inclusive by default (`BILLING_TAX_INCLUSIVE=true`). Confirm tax
+treatment with your accountant before issuing receipts.
 
 ## 3. Build and start
 
@@ -114,7 +163,15 @@ docker compose --env-file .env.production -f docker-compose.prod.yml logs -f api
 ```
 
 Caddy requests a certificate on first start. Once DNS resolves and ports are
-open, `https://<domain>/health` should return `{"status":"ok"}`.
+open:
+
+```bash
+curl -fsS https://<domain>/health/live
+curl -fsS https://<domain>/health/ready
+```
+
+`/health/live` only proves the process is up; `/health/ready` also checks the
+database. Use `/health/ready` for external monitoring.
 
 ### Model artifacts
 
@@ -127,7 +184,9 @@ rsync -av backend/ml/model_artifacts/ user@vps:/opt/palaro/backend/ml/model_arti
 ```
 
 The API container mounts `backend/ml/model_artifacts` read-only. Retrain or copy
-new artifacts before restarting the API so the loader sees them.
+new artifacts before restarting the API so the loader sees them. The public
+landing page reads the model scorecard from the training report; missing
+artifacts show a dash instead of a number.
 
 ### First administrator
 
@@ -137,9 +196,9 @@ docker compose --env-file .env.production -f docker-compose.prod.yml \
   --email admin@example.com --name "Admin"
 ```
 
-Sign in, open **Account**, set up the authenticator app, and only then open
-**Admin**. TOTP is required for administrator routes. If the authenticator is
-lost, use the break-glass reset from a trusted shell:
+Sign in, open **Account**, set up the authenticator app, then open **Admin**.
+TOTP is required for administrator routes. Save the recovery codes. If the
+authenticator is lost, use the break-glass reset from a trusted shell:
 
 ```bash
 docker compose --env-file .env.production -f docker-compose.prod.yml \
@@ -148,6 +207,23 @@ docker compose --env-file .env.production -f docker-compose.prod.yml \
 
 That clears TOTP and revokes all sessions; the next sign-in uses the password
 and requires re-enrollment.
+
+### Self-serve smoke test
+
+Before announcing the launch, run this on the production origin:
+
+1. Open `/` and `/pricing`; confirm the preview board and model metrics load.
+2. Create an account with a real mailbox you control. Confirm the verification
+   email arrives and the link activates the account.
+3. Sign in with the verified account. The dashboard should be locked but the
+   account page should open.
+4. Complete a sandbox or low-value checkout. Confirm the webhook grants access,
+   the invoice appears under Account → Billing, and predictions unlock.
+5. Cancel the card subscription and confirm access remains until the period
+   ends. Resume it again.
+6. Download the JSON account export. Delete a throwaway account and confirm
+   sign-in stops.
+7. Submit the waitlist form while `SIGNUP_ENABLED=false` in a staging copy.
 
 ## 4. Daily odds snapshot (cron)
 
@@ -172,6 +248,29 @@ Add one line (13:15 UTC is morning in the US):
 A scoreboard failure does not block the odds sync; a non-zero odds exit makes
 the cron run fail visibly.
 
+Install the email retry job from the previous section as well. Cron does not
+retry a failed wrapper automatically, so watch `/var/log/palaro/email-outbox.log`
+and the admin email outbox for repeated failures.
+
+### Closed-account purge
+
+Accounts closed through the account page are anonymized after 30 days. Billing
+and tax rows keep their foreign key, but the email, name, password hash, TOTP
+secret, IP, UTM fields, sessions, recovery codes, analytics events, and queued
+email are erased. Install the daily job once:
+
+```bash
+chmod +x /opt/palaro/deploy/palaro-purge.sh
+sudo crontab -e
+```
+
+```cron
+15 4 * * * /opt/palaro/deploy/palaro-purge.sh
+```
+
+The job logs to `/var/log/palaro/account-purge.log`. It is idempotent and skips
+accounts already anonymized, so a missed run is safe to catch up.
+
 The wrapper uses `PALARO_SYNC_MAX_EVENTS` (default `2`) and
 `PALARO_SYNC_MIN_CREDITS` (default `50`). Keep enough Odds API credits for the
 month; the sync logs remaining credits after each run.
@@ -184,20 +283,43 @@ For a bare-metal install without Docker, use the same script directly:
 
 ## 5. Backups
 
-Dump nightly and copy off the VPS:
+Dump nightly and copy off the VPS. Keep `.env.production` and the Caddy data
+volume in the same offsite set; losing either makes a restore painful.
 
 ```bash
+install -d -m 700 /var/backups/palaro
 docker compose --env-file .env.production -f docker-compose.prod.yml \
-  exec -T db pg_dump -U palaro -d palaro -Fc > /var/backups/palaro-$(date +%F).dump
+  exec -T db pg_dump -U palaro -d palaro -Fc \
+  > /var/backups/palaro/palaro-$(date +%F).dump
 ```
 
 Restore into a fresh database with `pg_restore -U palaro -d palaro --clean`.
 Back up `users`, `user_sessions`, `invites`, `entitlements`,
-`checkout_sessions`, and `audit_events` along with the rest of the schema. A
-database backup is also the recovery path for billing disputes; Stripe remains
-the source of truth for payment objects.
+`checkout_sessions`, `subscriptions`, `invoices`, `payments`, `refunds`,
+`webhook_events`, `email_outbox`, and `audit_events` along with the rest of the
+schema. A database backup is also the recovery path for billing disputes;
+Stripe and PayMongo remain the source of truth for payment objects.
 
-## 6. Updates
+Test the restore quarterly on a scratch database. A backup you have never
+restored is only a hope.
+
+## 6. Monitoring and retention
+
+- **Uptime Kuma** (self-hosted, separate container or host): probe
+  `https://<domain>/health/ready` every minute and alert to email/Telegram.
+- **GlitchTip** (self-hosted Sentry-compatible): point the API and Next.js
+  error reporting at it if you enable a DSN. Never send passwords, cookies, or
+  payment payloads.
+- **Umami** (self-hosted, optional): the backend already records funnel events
+  in `analytics_events`; the admin Funnel tab reads them. If you add client
+  analytics, keep it privacy-respecting and disclose it in the Privacy Policy.
+- **Logs**: `docker compose logs` is ephemeral by default. Ship API and Caddy
+  logs to a file or log service, and rotate them. Keep audit events long enough
+  for billing and security investigations.
+- **Alerts to wire**: failed webhooks, `past_due` subscriptions, `/health/ready`
+  failures, disk above 80%, and certificate expiry.
+
+## 7. Updates
 
 ```bash
 cd /opt/palaro
@@ -207,18 +329,23 @@ docker compose --env-file .env.production -f docker-compose.prod.yml up -d --bui
 
 Migrations run automatically. Rebuild the frontend whenever
 `NEXT_PUBLIC_API_URL` or UI code changes; `NEXT_PUBLIC_*` values are baked into
-the Next.js bundle at build time.
+the Next.js bundle at build time. Check `/health/ready`, sign in, and open one
+paid page after every deploy.
 
-## 7. Troubleshooting
+## 8. Troubleshooting
 
 | Symptom | Check |
 | --- | --- |
 | Caddy certificate error | DNS points at the VPS; ports 80/443 are open |
 | `502` from Caddy | `docker compose ... ps`; API healthcheck and `logs api` |
+| `/health/ready` fails | Postgres container, `DATABASE_URL`, disk space |
+| Signup says "Sign-ups are not open yet" | `SIGNUP_ENABLED=true` and restart |
+| Verification email never arrives | `SMTP_*`, provider domain verification, `email_outbox.last_error` |
+| Turnstile always fails | site/secret key pair, hostname allowlist, clock skew |
 | Login works but admin is locked | Account → Two-factor: enroll, or run `reset_admin_2fa` |
-| Invite email not sent | `SMTP_*` values; UI reports the provider error; copy the link |
-| Billing button missing | `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` both set |
-| Checkout paid but no access | Stripe webhook secret, endpoint URL, recent deliveries |
+| Billing button missing | provider keys incomplete; `GET /api/v1/admin/settings` |
+| Checkout paid but no access | webhook secret, endpoint URL, Admin → Revenue → Webhooks |
+| Refund fails | provider key permissions; refund amount above remaining balance |
 | Admin health says scheduler stale | cron entry, `/var/log/palaro/odds-snapshot.log`, API container running |
 | Predictions return `503` | Model artifacts missing from `backend/ml/model_artifacts` |
 

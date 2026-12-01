@@ -307,6 +307,76 @@ body {
   letter-spacing: -0.01em;
   line-height: 0.9;
 }
+
+/* Long-form legal pages. Kept here so the pages stay plain semantic HTML. */
+.legal-copy h1 {
+  font-family: var(--font-roboto-condensed), ui-sans-serif, system-ui,
+    sans-serif;
+  font-size: 2.5rem;
+  font-weight: 900;
+  line-height: 0.95;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+
+.legal-copy h2 {
+  margin-top: 2rem;
+  font-family: var(--font-roboto-condensed), ui-sans-serif, system-ui,
+    sans-serif;
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.legal-copy h3 {
+  margin-top: 1.25rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.legal-copy p,
+.legal-copy li {
+  margin-top: 0.75rem;
+  font-size: 0.8125rem;
+  line-height: 1.75;
+  color: var(--muted);
+}
+
+.legal-copy ul {
+  margin-top: 0.5rem;
+  padding-left: 1.1rem;
+  list-style: disc;
+}
+
+.legal-copy li {
+  margin-top: 0.35rem;
+}
+
+.legal-copy strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.legal-copy a {
+  color: var(--court);
+  font-weight: 500;
+  text-underline-offset: 3px;
+}
+
+.legal-copy a:hover {
+  text-decoration: underline;
+}
+
+.legal-copy .legal-meta {
+  margin-top: 0.75rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
 }
 
 /* ---------- Texture ---------- */

@@ -55,6 +55,53 @@ class Settings(BaseSettings):
     stripe_checkout_cancel_url: str = ""
     billing_access_days: int = 30
 
+    # ---- Public product / marketing surface ----
+    public_app_name: str = "PaLaro"
+    support_email: str = "support@palaro.local"
+    terms_version: str = "2026-11-01"
+    privacy_version: str = "2026-11-01"
+    minimum_age: int = 18
+
+    # ---- Self-serve signup ----
+    # Off by default, so an unconfigured deployment stays invite-only.
+    signup_enabled: bool = False
+    signup_require_email_verification: bool = True
+    # Optional shared access code required at signup. Empty means open signup
+    # once ``signup_enabled`` is true.
+    signup_access_code: str = ""
+    auth_email_verification_hours: int = 48
+    auth_password_reset_hours: int = 4
+    auth_max_recovery_codes: int = 10
+
+    # When true, a queued email is sent on the request that queued it and the
+    # outbox row records the result. The flush script retries failures.
+    email_send_inline: bool = True
+
+    # ---- Abuse protection ----
+    # In-process for a single API worker. Move to Redis before adding workers.
+    rate_limit_enabled: bool = True
+    rate_limit_window_seconds: int = 60
+    rate_limit_signup_per_hour: int = 10
+    rate_limit_login_per_minute: int = 12
+    rate_limit_forgot_per_hour: int = 8
+    rate_limit_public_per_minute: int = 60
+    rate_limit_expensive_per_minute: int = 30
+
+    # Cloudflare Turnstile (optional). When both keys are set, signup and
+    # password-reset requests must include a valid token.
+    turnstile_secret_key: str = ""
+    turnstile_site_key: str = ""
+
+    # ---- Billing provider abstraction ----
+    # ``stripe``, ``paymongo``, or ``manual`` (admin-activated payments).
+    billing_provider: str = "stripe"
+    billing_currency: str = "PHP"
+    billing_tax_inclusive: bool = True
+    paymongo_secret_key: str = ""
+    paymongo_public_key: str = ""
+    paymongo_webhook_secret: str = ""
+    stripe_portal_return_url: str = ""
+
     # ML
     model_version: str = "0.1.0"
     model_artifact_path: str = "ml/model_artifacts/xgb_model.ubj"

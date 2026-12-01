@@ -1,20 +1,25 @@
-"""Stripe Checkout integration for one-time access periods.
+"""Provider-agnostic billing.
 
-The API uses Stripe's REST API directly instead of the SDK so the deployment
-only needs ``httpx``. Checkout is enabled when both a secret key and a webhook
-secret are configured; until then every billing endpoint reports the feature as
-disabled and the account page keeps the manual "contact the administrator"
-flow.
+Two purchase shapes share one entitlement path:
 
-Access is granted only from signed webhook events. The browser redirect is a
-convenience, never proof of payment.
+* **Card subscription** (Stripe): recurring monthly, cancel/resume in-app,
+  access follows the paid period, dunning keeps a short grace window.
+* **30-day pass** (Stripe or PayMongo): one-time payment for GCash, Maya,
+  GrabPay, QR Ph, or a card, extending access by ``billing_access_days``.
+
+Access is granted from signed webhooks only. The browser redirect is a
+convenience, never proof of payment. Every inbound event is stored in
+``webhook_events`` first, so retries are idempotent and an admin can replay a
+failed delivery.
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
+import logging
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -25,10 +30,32 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.security import ensure_utc
 from app.models.auth import CheckoutSession, Entitlement, Plan, User
+from app.models.billing import (
+    BillingCustomer,
+    Invoice,
+    Payment,
+    PlanPrice,
+    Refund,
+    Subscription,
+    WebhookEvent,
+)
 from app.services.auth import record_audit
 
+logger = logging.getLogger(__name__)
+
 STRIPE_API = "https://api.stripe.com"
+PAYMONGO_API = "https://api.paymongo.com"
 SIGNATURE_TOLERANCE_SECONDS = 300
+
+PROVIDER_STRIPE = "stripe"
+PROVIDER_PAYMONGO = "paymongo"
+PROVIDER_MANUAL = "manual"
+
+CARD_METHODS = {"card"}
+EWALLET_METHODS = {"gcash", "maya", "grab_pay", "qrph", "qr_ph"}
+
+ACTIVE_STATUSES = {"active", "trialing"}
+PAST_DUE_STATUSES = {"past_due", "unpaid"}
 
 
 class BillingError(Exception):
@@ -41,65 +68,263 @@ class BillingError(Exception):
         self.status_code = status_code
 
 
-def billing_enabled() -> bool:
+# ---------------------------------------------------------------------------
+# Provider configuration
+# ---------------------------------------------------------------------------
+
+
+def stripe_configured() -> bool:
     return bool(settings.stripe_secret_key and settings.stripe_webhook_secret)
+
+
+def paymongo_configured() -> bool:
+    return bool(
+        settings.paymongo_secret_key and settings.paymongo_webhook_secret
+    )
+
+
+def billing_enabled() -> bool:
+    """True when at least one provider can take a payment."""
+    return stripe_configured() or paymongo_configured()
+
+
+def active_provider() -> str:
+    configured = settings.billing_provider.strip().lower()
+    if configured == PROVIDER_PAYMONGO:
+        return PROVIDER_PAYMONGO
+    if configured == PROVIDER_STRIPE:
+        return PROVIDER_STRIPE
+    # ``manual`` or an unknown value: pick whichever is actually configured.
+    if stripe_configured():
+        return PROVIDER_STRIPE
+    if paymongo_configured():
+        return PROVIDER_PAYMONGO
+    return PROVIDER_MANUAL
+
+
+def available_methods() -> list[str]:
+    methods: list[str] = []
+    if stripe_configured():
+        methods.append("card")
+    if paymongo_configured():
+        methods.extend(["gcash", "maya", "qrph"])
+    return methods
 
 
 def _checkout_urls() -> tuple[str, str]:
     base = settings.public_app_url.rstrip("/")
     success = settings.stripe_checkout_success_url.strip() or (
-        f"{base}/account?checkout=success&session_id={{CHECKOUT_SESSION_ID}}"
+        f"{base}/account?tab=billing&checkout=success&session_id={{CHECKOUT_SESSION_ID}}"
     )
     cancel = settings.stripe_checkout_cancel_url.strip() or (
-        f"{base}/account?checkout=cancelled"
+        f"{base}/account?tab=billing&checkout=cancelled"
     )
     return success, cancel
 
 
-def _stripe_post(path: str, payload: dict) -> dict:
-    """POST form data to Stripe and return the parsed response."""
+# ---------------------------------------------------------------------------
+# HTTP helpers
+# ---------------------------------------------------------------------------
+
+
+def _provider_error(provider: str, response: httpx.Response) -> BillingError:
+    message = f"{provider.title()} rejected the request."
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    if provider == PROVIDER_STRIPE:
+        message = body.get("error", {}).get("message") or message
+    else:
+        errors = (body.get("errors") or [{}])[0]
+        message = errors.get("detail") or errors.get("code") or message
+    return BillingError(f"{provider}_error", str(message)[:300], 502)
+
+
+def _post_json(
+    provider: str,
+    url: str,
+    *,
+    headers: dict[str, str],
+    data: dict | None = None,
+    json_body: dict | None = None,
+) -> dict:
     try:
         with httpx.Client(timeout=20.0) as client:
             response = client.post(
-                f"{STRIPE_API}{path}",
-                data=payload,
-                headers={
-                    "Authorization": f"Bearer {settings.stripe_secret_key}",
-                },
+                url, data=data, json=json_body, headers=headers
             )
     except httpx.HTTPError as exc:
         raise BillingError(
-            "stripe_unreachable",
-            "Stripe could not be reached. Try again in a moment.",
+            f"{provider}_unreachable",
+            f"{provider.title()} could not be reached. Try again in a moment.",
             502,
         ) from exc
-
     if response.status_code >= 400:
-        message = "Stripe rejected the checkout request."
-        try:
-            body = response.json()
-            message = body.get("error", {}).get("message") or message
-        except ValueError:
-            pass
-        raise BillingError("stripe_error", message, 502)
+        raise _provider_error(provider, response)
     try:
         return response.json()
     except ValueError as exc:
         raise BillingError(
-            "stripe_error", "Stripe returned an unreadable response.", 502
+            f"{provider}_error",
+            f"{provider.title()} returned an unreadable response.",
+            502,
         ) from exc
 
 
-def create_checkout(
+def _get_json(
+    provider: str, url: str, *, headers: dict[str, str]
+) -> dict:
+    try:
+        with httpx.Client(timeout=20.0) as client:
+            response = client.get(url, headers=headers)
+    except httpx.HTTPError as exc:
+        raise BillingError(
+            f"{provider}_unreachable",
+            f"{provider.title()} could not be reached. Try again in a moment.",
+            502,
+        ) from exc
+    if response.status_code >= 400:
+        raise _provider_error(provider, response)
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise BillingError(
+            f"{provider}_error",
+            f"{provider.title()} returned an unreadable response.",
+            502,
+        ) from exc
+
+
+def _stripe_headers() -> dict[str, str]:
+    return {"Authorization": f"Bearer {settings.stripe_secret_key}"}
+
+
+def _stripe_post(path: str, payload: dict) -> dict:
+    """POST form data to Stripe and return the parsed response."""
+    return _post_json(
+        PROVIDER_STRIPE,
+        f"{STRIPE_API}{path}",
+        headers=_stripe_headers(),
+        data=payload,
+    )
+
+
+def _stripe_get(path: str) -> dict:
+    return _get_json(
+        PROVIDER_STRIPE, f"{STRIPE_API}{path}", headers=_stripe_headers()
+    )
+
+
+def _paymongo_headers() -> dict[str, str]:
+    token = base64.b64encode(
+        f"{settings.paymongo_secret_key}:".encode()
+    ).decode()
+    return {
+        "Authorization": f"Basic {token}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+
+
+def _paymongo_post(path: str, body: dict) -> dict:
+    return _post_json(
+        PROVIDER_PAYMONGO,
+        f"{PAYMONGO_API}{path}",
+        headers=_paymongo_headers(),
+        json_body=body,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Prices and customers
+# ---------------------------------------------------------------------------
+
+
+def plan_price(
+    db: Session,
+    plan: Plan,
+    *,
+    provider: str | None = None,
+    interval: str = "month",
+    currency: str | None = None,
+) -> PlanPrice:
+    """Return (creating when needed) the provider price for a plan."""
+    provider = provider or active_provider()
+    currency = (currency or settings.billing_currency).upper()
+    row = db.scalar(
+        select(PlanPrice).where(
+            PlanPrice.plan_id == plan.id,
+            PlanPrice.provider == provider,
+            PlanPrice.interval == interval,
+            PlanPrice.currency == currency,
+        )
+    )
+    if row is None:
+        row = PlanPrice(
+            plan_id=plan.id,
+            provider=provider,
+            interval=interval,
+            currency=currency,
+            amount_cents=plan.price_cents,
+            active=True,
+        )
+        db.add(row)
+        db.flush()
+    return row
+
+
+def _billing_customer(
+    db: Session, user: User, provider: str, provider_customer_id: str
+) -> BillingCustomer:
+    row = db.scalar(
+        select(BillingCustomer).where(
+            BillingCustomer.user_id == user.id,
+            BillingCustomer.provider == provider,
+        )
+    )
+    if row is None:
+        row = BillingCustomer(
+            user_id=user.id,
+            provider=provider,
+            provider_customer_id=provider_customer_id[:255],
+        )
+        db.add(row)
+    else:
+        row.provider_customer_id = provider_customer_id[:255]
+    db.flush()
+    return row
+
+
+def _billing_customer_id(
+    db: Session, user: User, provider: str
+) -> str | None:
+    row = db.scalar(
+        select(BillingCustomer).where(
+            BillingCustomer.user_id == user.id,
+            BillingCustomer.provider == provider,
+        )
+    )
+    return row.provider_customer_id if row else None
+
+
+# ---------------------------------------------------------------------------
+# Checkout
+# ---------------------------------------------------------------------------
+
+
+def _stripe_checkout(
     db: Session,
     user: User,
     plan: Plan,
+    *,
+    method: str,
+    interval: str,
 ) -> dict:
-    """Create a pending order and a Stripe Checkout Session for it."""
-    if not billing_enabled():
+    if not stripe_configured():
         raise BillingError(
             "billing_disabled",
-            "Online billing is not enabled. Contact the administrator to renew.",
+            "Card payments are not enabled yet. Choose an e-wallet pass instead.",
             503,
         )
     if not plan.active or plan.price_cents <= 0:
@@ -109,43 +334,79 @@ def create_checkout(
             400,
         )
 
+    price = plan_price(
+        db, plan, provider=PROVIDER_STRIPE, interval=interval
+    )
     access_days = max(1, int(settings.billing_access_days))
+    subscription_mode = method in CARD_METHODS
     success_url, cancel_url = _checkout_urls()
-    currency = plan.currency.lower()
+
+    subscription: Subscription | None = None
+    if subscription_mode:
+        subscription = Subscription(
+            user_id=user.id,
+            plan_id=plan.id,
+            provider=PROVIDER_STRIPE,
+            status="incomplete",
+        )
+        db.add(subscription)
+        db.flush()
+
     order = CheckoutSession(
         user_id=user.id,
         plan_id=plan.id,
+        provider=PROVIDER_STRIPE,
+        mode="subscription" if subscription_mode else "payment",
+        plan_price_id=price.id,
+        subscription_id=subscription.id if subscription else None,
+        payment_method=method,
         status="pending",
-        amount_cents=plan.price_cents,
-        currency=currency.upper(),
+        amount_cents=price.amount_cents,
+        currency=price.currency,
         access_days=access_days,
     )
     db.add(order)
     db.flush()
 
     payload = {
-        "mode": "payment",
         "success_url": success_url,
         "cancel_url": cancel_url,
         "customer_email": user.email,
         "client_reference_id": str(order.id),
         "line_items[0][quantity]": "1",
-        "line_items[0][price_data][currency]": currency,
-        "line_items[0][price_data][unit_amount]": str(plan.price_cents),
+        "line_items[0][price_data][currency]": price.currency.lower(),
+        "line_items[0][price_data][unit_amount]": str(price.amount_cents),
         "line_items[0][price_data][product_data][name]": (
-            f"PaLaro {plan.name} — {access_days}-day access"
-        ),
-        "line_items[0][price_data][product_data][description]": (
-            "One-time access period. Renews manually; no subscription."
+            f"PaLaro {plan.name}"
         ),
         "metadata[palaro_checkout_id]": str(order.id),
         "metadata[palaro_user_id]": str(user.id),
         "metadata[palaro_plan_key]": plan.key,
     }
+    if subscription_mode:
+        payload["mode"] = "subscription"
+        payload["line_items[0][price_data][recurring][interval]"] = interval
+        payload["line_items[0][price_data][product_data][description]"] = (
+            "Monthly subscription. Cancel anytime; access continues to the "
+            "end of the paid period."
+        )
+        payload["subscription_data[metadata][palaro_user_id]"] = str(user.id)
+        payload["subscription_data[metadata][palaro_plan_key]"] = plan.key
+        payload["subscription_data[metadata][palaro_checkout_id]"] = str(
+            order.id
+        )
+    else:
+        payload["mode"] = "payment"
+        payload["line_items[0][price_data][product_data][description]"] = (
+            f"One-time {access_days}-day access pass. Does not auto-renew."
+        )
+
     try:
         session = _stripe_post("/v1/checkout/sessions", payload)
     except BillingError:
         order.status = "failed"
+        if subscription is not None:
+            subscription.status = "canceled"
         db.commit()
         raise
 
@@ -160,6 +421,10 @@ def create_checkout(
 
     order.stripe_session_id = session_id[:255]
     order.status = "open"
+    if subscription is not None and session.get("subscription"):
+        subscription.provider_subscription_id = str(
+            session["subscription"]
+        )[:255]
     record_audit(
         db,
         actor_user_id=user.id,
@@ -167,20 +432,192 @@ def create_checkout(
         action="billing_checkout_started",
         details={
             "plan": plan.key,
+            "provider": PROVIDER_STRIPE,
+            "mode": order.mode,
             "amount_cents": order.amount_cents,
             "currency": order.currency,
-            "access_days": order.access_days,
         },
     )
     db.commit()
     return {
         "checkout_url": checkout_url,
         "session_id": session_id,
+        "provider": PROVIDER_STRIPE,
+        "mode": order.mode,
         "plan_key": plan.key,
         "amount_cents": order.amount_cents,
         "currency": order.currency,
-        "access_days": order.access_days,
+        "access_days": access_days,
     }
+
+
+def _paymongo_checkout(
+    db: Session,
+    user: User,
+    plan: Plan,
+    *,
+    method: str,
+    interval: str,
+) -> dict:
+    if not paymongo_configured():
+        raise BillingError(
+            "billing_disabled",
+            "E-wallet payments are not enabled yet. Pay by card instead.",
+            503,
+        )
+    if not plan.active or plan.price_cents <= 0:
+        raise BillingError(
+            "plan_unavailable",
+            "That plan is not available for online purchase.",
+            400,
+        )
+    if method not in EWALLET_METHODS:
+        raise BillingError(
+            "unsupported_method",
+            "That payment method is not available.",
+            400,
+        )
+    payment_type = "qrph" if method in {"qrph", "qr_ph"} else method
+    price = plan_price(
+        db, plan, provider=PROVIDER_PAYMONGO, interval=interval
+    )
+    access_days = max(1, int(settings.billing_access_days))
+    success_url, cancel_url = _checkout_urls()
+
+    order = CheckoutSession(
+        user_id=user.id,
+        plan_id=plan.id,
+        provider=PROVIDER_PAYMONGO,
+        mode="payment",
+        plan_price_id=price.id,
+        payment_method=payment_type,
+        status="pending",
+        amount_cents=price.amount_cents,
+        currency=price.currency,
+        access_days=access_days,
+    )
+    db.add(order)
+    db.flush()
+
+    body = {
+        "data": {
+            "attributes": {
+                "send_email_receipt": True,
+                "show_description": True,
+                "show_line_items": True,
+                "description": (
+                    f"PaLaro {plan.name} — {access_days}-day access pass"
+                ),
+                "reference_number": f"palaro-{order.id}",
+                "line_items": [
+                    {
+                        "currency": price.currency,
+                        "amount": price.amount_cents,
+                        "name": f"PaLaro {plan.name}",
+                        "quantity": 1,
+                        "description": (
+                            f"One-time {access_days}-day access. "
+                            "Does not auto-renew."
+                        ),
+                    }
+                ],
+                "payment_method_types": [payment_type],
+                "success_url": success_url,
+                "cancel_url": cancel_url,
+                "metadata": {
+                    "palaro_checkout_id": str(order.id),
+                    "palaro_user_id": str(user.id),
+                    "palaro_plan_key": plan.key,
+                },
+            }
+        }
+    }
+    try:
+        response = _paymongo_post("/v1/checkout_sessions", body)
+    except BillingError:
+        order.status = "failed"
+        db.commit()
+        raise
+
+    data = response.get("data") or {}
+    attributes = data.get("attributes") or {}
+    session_id = data.get("id")
+    checkout_url = attributes.get("checkout_url")
+    if not session_id or not checkout_url:
+        order.status = "failed"
+        db.commit()
+        raise BillingError(
+            "paymongo_error",
+            "PayMongo did not return a checkout URL.",
+            502,
+        )
+    order.stripe_session_id = str(session_id)[:255]
+    order.status = "open"
+    record_audit(
+        db,
+        actor_user_id=user.id,
+        target_user_id=user.id,
+        action="billing_checkout_started",
+        details={
+            "plan": plan.key,
+            "provider": PROVIDER_PAYMONGO,
+            "method": payment_type,
+            "amount_cents": order.amount_cents,
+            "currency": order.currency,
+        },
+    )
+    db.commit()
+    return {
+        "checkout_url": checkout_url,
+        "session_id": session_id,
+        "provider": PROVIDER_PAYMONGO,
+        "mode": "payment",
+        "plan_key": plan.key,
+        "amount_cents": order.amount_cents,
+        "currency": order.currency,
+        "access_days": access_days,
+    }
+
+
+def create_checkout(
+    db: Session,
+    user: User,
+    plan: Plan,
+    *,
+    method: str = "card",
+    interval: str = "month",
+) -> dict:
+    """Create a checkout with the right provider for the chosen method."""
+    method = (method or "card").strip().lower()
+    if interval not in {"month", "year"}:
+        raise BillingError("invalid_interval", "Unknown billing interval.", 400)
+    if method in CARD_METHODS and stripe_configured():
+        return _stripe_checkout(
+            db, user, plan, method=method, interval=interval
+        )
+    if method in EWALLET_METHODS and paymongo_configured():
+        return _paymongo_checkout(
+            db, user, plan, method=method, interval=interval
+        )
+    if method in CARD_METHODS and paymongo_configured():
+        # PayMongo also accepts cards; use it as a one-time pass fallback.
+        return _paymongo_checkout(
+            db, user, plan, method="card", interval=interval
+        )
+    if stripe_configured():
+        return _stripe_checkout(
+            db, user, plan, method=method, interval=interval
+        )
+    raise BillingError(
+        "billing_disabled",
+        "Online billing is not enabled. Contact support to renew.",
+        503,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Webhook verification
+# ---------------------------------------------------------------------------
 
 
 def verify_webhook(payload: bytes, signature_header: str | None) -> dict:
@@ -242,21 +679,96 @@ def verify_webhook(payload: bytes, signature_header: str | None) -> dict:
     return event
 
 
-def _mark_status(
-    db: Session, order: CheckoutSession, status: str
-) -> None:
-    if order.status == "paid":
-        return
-    order.status = status
-    db.commit()
+def verify_paymongo_webhook(
+    payload: bytes, signature_header: str | None
+) -> dict:
+    """Validate a PayMongo signature (``t=..,te=..,li=..``)."""
+    if not settings.paymongo_webhook_secret:
+        raise BillingError(
+            "billing_disabled", "PayMongo webhooks are not configured.", 503
+        )
+    if not signature_header:
+        raise BillingError(
+            "invalid_signature", "Missing PayMongo signature.", 400
+        )
+    parts: dict[str, str] = {}
+    for chunk in signature_header.split(","):
+        key, separator, value = chunk.strip().partition("=")
+        if separator:
+            parts[key] = value
+    timestamp = parts.get("t")
+    signature = parts.get("li") or parts.get("te")
+    if not timestamp or not signature:
+        raise BillingError(
+            "invalid_signature", "Malformed PayMongo signature.", 400
+        )
+    expected = hmac.new(
+        settings.paymongo_webhook_secret.encode(),
+        f"{timestamp}.".encode() + payload,
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(expected, signature):
+        raise BillingError(
+            "invalid_signature", "The PayMongo signature is invalid.", 400
+        )
+    try:
+        event = json.loads(payload)
+    except ValueError as exc:
+        raise BillingError(
+            "invalid_payload", "The webhook payload is not valid JSON.", 400
+        ) from exc
+    if not isinstance(event, dict):
+        raise BillingError(
+            "invalid_payload", "The webhook payload must be a JSON object.", 400
+        )
+    return event
 
 
-def _grant_access(
+# ---------------------------------------------------------------------------
+# Entitlements
+# ---------------------------------------------------------------------------
+
+
+def _grant_period(
+    db: Session,
+    user: User,
+    plan: Plan,
+    *,
+    starts_at: datetime,
+    ends_at: datetime,
+    source: str,
+    amount_cents: int,
+    currency: str,
+    payment_reference: str | None = None,
+    subscription_id: int | None = None,
+    invoice_id: int | None = None,
+    notes: str = "",
+) -> Entitlement:
+    entitlement = Entitlement(
+        user_id=user.id,
+        plan_id=plan.id,
+        starts_at=starts_at,
+        ends_at=ends_at,
+        source=source,
+        subscription_id=subscription_id,
+        invoice_id=invoice_id,
+        amount_paid_cents=amount_cents,
+        payment_reference=(payment_reference or "")[:120] or None,
+        notes=notes[:500],
+    )
+    db.add(entitlement)
+    return entitlement
+
+
+def _extend_pass(
     db: Session,
     order: CheckoutSession,
+    *,
+    provider_payment_id: str | None,
+    method: str | None,
     event_type: str,
-    session_object: dict,
 ) -> bool:
+    """Grant a one-time pass exactly once for a checkout."""
     if order.status == "paid":
         return False
     user = db.get(User, order.user_id)
@@ -273,28 +785,63 @@ def _grant_access(
     base = current if current is not None and current > now else now
     ends_at = base + timedelta(days=max(1, order.access_days))
 
-    payment_reference = session_object.get("payment_intent") or order.stripe_session_id
     order.status = "paid"
     order.completed_at = now
-    order.payment_reference = (payment_reference or "")[:120] or None
+    order.payment_reference = (
+        provider_payment_id or order.stripe_session_id or ""
+    )[:120] or None
     user.plan_id = plan.id
-    if user.access_starts_at is None:
+    if user.access_starts_at is None or ensure_utc(user.access_starts_at) > now:
         user.access_starts_at = now
     user.access_expires_at = ends_at
     if user.status == "pending" and user.password_hash:
         user.status = "active"
 
-    db.add(
-        Entitlement(
-            user_id=user.id,
-            plan_id=plan.id,
-            starts_at=now,
-            ends_at=ends_at,
-            source="stripe",
-            amount_paid_cents=order.amount_cents,
-            payment_reference=order.payment_reference,
-            notes=f"Stripe Checkout {order.stripe_session_id or order.id}",
-        )
+    invoice = Invoice(
+        user_id=user.id,
+        provider=order.provider,
+        provider_invoice_id=(
+            f"{order.provider}:{order.stripe_session_id or order.id}"
+        )[:255],
+        status="paid",
+        currency=order.currency,
+        subtotal_cents=order.amount_cents,
+        total_cents=order.amount_cents,
+        amount_paid_cents=order.amount_cents,
+        period_start=now,
+        period_end=ends_at,
+        paid_at=now,
+    )
+    db.add(invoice)
+    db.flush()
+    payment = Payment(
+        user_id=user.id,
+        invoice_id=invoice.id,
+        provider=order.provider,
+        provider_payment_id=(
+            provider_payment_id or order.stripe_session_id
+        ),
+        method=method or order.payment_method,
+        amount_cents=order.amount_cents,
+        currency=order.currency,
+        status="paid",
+        paid_at=now,
+    )
+    db.add(payment)
+    db.flush()
+    invoice.number = f"PLR-{invoice.id:06d}"
+    _grant_period(
+        db,
+        user,
+        plan,
+        starts_at=now,
+        ends_at=ends_at,
+        source=order.provider,
+        amount_cents=order.amount_cents,
+        currency=order.currency,
+        payment_reference=order.payment_reference,
+        invoice_id=invoice.id,
+        notes=f"{order.provider} checkout {order.stripe_session_id or order.id}",
     )
     record_audit(
         db,
@@ -303,6 +850,8 @@ def _grant_access(
         action="billing_access_granted",
         details={
             "plan": plan.key,
+            "provider": order.provider,
+            "method": method or order.payment_method,
             "amount_cents": order.amount_cents,
             "currency": order.currency,
             "access_days": order.access_days,
@@ -313,57 +862,835 @@ def _grant_access(
     return True
 
 
-def apply_event(db: Session, event: dict) -> bool:
-    """Apply one Stripe event; returns True when access was granted."""
-    event_type = event.get("type") or ""
-    data = event.get("data") or {}
-    session_object = data.get("object") or {}
-    if not isinstance(session_object, dict):
-        return False
-    stripe_session_id = session_object.get("id")
-    if not stripe_session_id:
-        return False
+def _subscription_period_end(subscription_object: dict) -> datetime | None:
+    """Read the current period end across Stripe API versions."""
+    raw = subscription_object.get("current_period_end")
+    if raw is None:
+        items = (subscription_object.get("items") or {}).get("data") or []
+        if items:
+            raw = items[0].get("current_period_end")
+    if raw is None:
+        return None
+    try:
+        return datetime.fromtimestamp(int(raw), tz=UTC)
+    except (TypeError, ValueError):
+        return None
 
-    order = db.scalar(
-        select(CheckoutSession)
-        .where(CheckoutSession.stripe_session_id == str(stripe_session_id))
-        .with_for_update()
+
+def _sync_subscription(
+    db: Session,
+    subscription: Subscription,
+    subscription_object: dict,
+    *,
+    event_type: str,
+) -> None:
+    """Apply a Stripe subscription object to the local record and access."""
+    status = str(subscription_object.get("status") or "").lower()
+    if status:
+        subscription.status = status
+    if subscription_object.get("customer"):
+        subscription.provider_customer_id = str(
+            subscription_object["customer"]
+        )[:255]
+    period_end = _subscription_period_end(subscription_object)
+    if period_end is not None:
+        subscription.current_period_end = period_end
+    start_raw = subscription_object.get("start_date") or subscription_object.get(
+        "start"
     )
-    if order is None:
-        # A different environment shares this webhook endpoint. Ignore it, but
-        # acknowledge so Stripe does not retry forever.
-        return False
+    if start_raw:
+        try:
+            subscription.current_period_start = datetime.fromtimestamp(
+                int(start_raw), tz=UTC
+            )
+        except (TypeError, ValueError):
+            pass
+    subscription.cancel_at_period_end = bool(
+        subscription_object.get("cancel_at_period_end")
+    )
+    if subscription_object.get("canceled_at"):
+        try:
+            subscription.canceled_at = datetime.fromtimestamp(
+                int(subscription_object["canceled_at"]), tz=UTC
+            )
+        except (TypeError, ValueError):
+            pass
+    if status in {"canceled", "incomplete_expired"}:
+        subscription.ended_at = subscription.ended_at or datetime.now(UTC)
 
-    reference = session_object.get("client_reference_id")
-    if reference and str(reference) != str(order.id):
+    user = db.get(User, subscription.user_id)
+    plan = (
+        db.get(Plan, subscription.plan_id)
+        if subscription.plan_id
+        else (user.plan if user else None)
+    )
+    if user is None or plan is None:
+        db.commit()
+        return
+
+    if subscription.status in ACTIVE_STATUSES | PAST_DUE_STATUSES:
+        user.plan_id = plan.id
+        if user.status in {"pending", "pending_verification"} and user.password_hash:
+            user.status = "active"
+        ends_at = subscription.current_period_end
+        current = ensure_utc(user.access_expires_at)
+        if ends_at is not None:
+            # Never shorten access that a separate pass already paid for.
+            if current is None or ends_at > current:
+                user.access_expires_at = ends_at
+            if user.access_starts_at is None:
+                user.access_starts_at = subscription.current_period_start or (
+                    datetime.now(UTC)
+                )
+        if subscription.status == "active":
+            _ensure_subscription_entitlement(
+                db, user, plan, subscription, event_type
+            )
+    record_audit(
+        db,
+        actor_user_id=user.id,
+        target_user_id=user.id,
+        action="billing_subscription_synced",
+        details={
+            "status": subscription.status,
+            "plan": plan.key,
+            "cancel_at_period_end": subscription.cancel_at_period_end,
+            "event": event_type,
+        },
+    )
+    db.commit()
+
+
+def _ensure_subscription_entitlement(
+    db: Session,
+    user: User,
+    plan: Plan,
+    subscription: Subscription,
+    event_type: str,
+) -> None:
+    """Record one entitlement row per paid subscription period."""
+    period_end = subscription.current_period_end
+    if period_end is None:
+        return
+    existing = db.scalar(
+        select(Entitlement).where(
+            Entitlement.subscription_id == subscription.id,
+            Entitlement.ends_at == period_end,
+        )
+    )
+    if existing is not None:
+        return
+    price = db.scalar(
+        select(PlanPrice).where(
+            PlanPrice.plan_id == plan.id,
+            PlanPrice.provider == subscription.provider,
+            PlanPrice.interval == "month",
+        )
+    )
+    amount = price.amount_cents if price else plan.price_cents
+    _grant_period(
+        db,
+        user,
+        plan,
+        starts_at=subscription.current_period_start or datetime.now(UTC),
+        ends_at=period_end,
+        source=subscription.provider,
+        amount_cents=amount,
+        currency=price.currency if price else settings.billing_currency,
+        payment_reference=subscription.provider_subscription_id,
+        subscription_id=subscription.id,
+        notes=(
+            f"Subscription "
+            f"{subscription.provider_subscription_id or subscription.id} "
+            f"({event_type})"
+        ),
+    )
+
+
+def _apply_stripe_event(db: Session, event: dict) -> bool:
+    event_type = str(event.get("type") or "")
+    data = event.get("data") or {}
+    obj = data.get("object") or {}
+    if not isinstance(obj, dict):
         return False
 
     if event_type in {
         "checkout.session.completed",
         "checkout.session.async_payment_succeeded",
     }:
-        payment_status = session_object.get("payment_status")
+        session_id = obj.get("id")
+        if not session_id:
+            return False
+        order = db.scalar(
+            select(CheckoutSession)
+            .where(CheckoutSession.stripe_session_id == str(session_id))
+            .with_for_update()
+        )
+        if order is None:
+            return False
+        reference = obj.get("client_reference_id")
+        if reference and str(reference) != str(order.id):
+            return False
+        payment_status = obj.get("payment_status")
         if event_type == "checkout.session.completed" and payment_status not in (
             None,
             "paid",
             "no_payment_required",
         ):
             return False
-        return _grant_access(db, order, event_type, session_object)
+        if order.mode == "subscription":
+            subscription = (
+                db.get(Subscription, order.subscription_id)
+                if order.subscription_id
+                else None
+            )
+            if subscription is None:
+                return False
+            if obj.get("subscription"):
+                subscription.provider_subscription_id = str(
+                    obj["subscription"]
+                )[:255]
+            if obj.get("customer"):
+                subscription.provider_customer_id = str(
+                    obj["customer"]
+                )[:255]
+                _billing_customer(
+                    db, db.get(User, order.user_id), PROVIDER_STRIPE, str(obj["customer"])
+                )
+            order.status = "paid"
+            order.completed_at = datetime.now(UTC)
+            # The subscription.* events carry the period; mark the order paid
+            # and let them extend access.
+            db.commit()
+            if subscription.provider_subscription_id:
+                try:
+                    remote = _stripe_get(
+                        f"/v1/subscriptions/{subscription.provider_subscription_id}"
+                    )
+                except BillingError:
+                    remote = None
+                if remote:
+                    _sync_subscription(
+                        db, subscription, remote, event_type=event_type
+                    )
+            return True
+        return _extend_pass(
+            db,
+            order,
+            provider_payment_id=obj.get("payment_intent"),
+            method=(obj.get("payment_method_types") or [None])[0],
+            event_type=event_type,
+        )
 
     if event_type == "checkout.session.async_payment_failed":
-        _mark_status(db, order, "failed")
+        session_id = obj.get("id")
+        order = db.scalar(
+            select(CheckoutSession).where(
+                CheckoutSession.stripe_session_id == str(session_id)
+            )
+        )
+        if order is not None and order.status != "paid":
+            order.status = "failed"
+            db.commit()
         return False
+
     if event_type == "checkout.session.expired":
-        _mark_status(db, order, "expired")
+        session_id = obj.get("id")
+        order = db.scalar(
+            select(CheckoutSession).where(
+                CheckoutSession.stripe_session_id == str(session_id)
+            )
+        )
+        if order is not None and order.status != "paid":
+            order.status = "expired"
+            db.commit()
         return False
+
+    if event_type in {
+        "customer.subscription.created",
+        "customer.subscription.updated",
+        "customer.subscription.deleted",
+        "customer.subscription.paused",
+        "customer.subscription.resumed",
+    }:
+        remote_id = obj.get("id")
+        if not remote_id:
+            return False
+        subscription = db.scalar(
+            select(Subscription)
+            .where(
+                Subscription.provider == PROVIDER_STRIPE,
+                Subscription.provider_subscription_id == str(remote_id),
+            )
+            .with_for_update()
+        )
+        if subscription is None:
+            metadata = obj.get("metadata") or {}
+            checkout_id = metadata.get("palaro_checkout_id")
+            order = (
+                db.get(CheckoutSession, int(checkout_id))
+                if checkout_id and str(checkout_id).isdigit()
+                else None
+            )
+            if order is None:
+                return False
+            subscription = (
+                db.get(Subscription, order.subscription_id)
+                if order.subscription_id
+                else None
+            )
+            if subscription is None:
+                return False
+            subscription.provider_subscription_id = str(remote_id)[:255]
+        _sync_subscription(db, subscription, obj, event_type=event_type)
+        return True
+
+    if event_type in {"invoice.paid", "invoice.payment_succeeded"}:
+        remote_id = obj.get("subscription")
+        if not remote_id:
+            return False
+        subscription = db.scalar(
+            select(Subscription).where(
+                Subscription.provider == PROVIDER_STRIPE,
+                Subscription.provider_subscription_id == str(remote_id),
+            )
+        )
+        if subscription is None:
+            return False
+        _upsert_invoice(db, subscription, obj, status="paid")
+        return True
+
+    if event_type == "invoice.payment_failed":
+        remote_id = obj.get("subscription")
+        if not remote_id:
+            return False
+        subscription = db.scalar(
+            select(Subscription).where(
+                Subscription.provider == PROVIDER_STRIPE,
+                Subscription.provider_subscription_id == str(remote_id),
+            )
+        )
+        if subscription is None:
+            return False
+        subscription.status = "past_due"
+        _upsert_invoice(db, subscription, obj, status="open")
+        db.commit()
+        return False
+
     return False
 
 
+def _upsert_invoice(
+    db: Session,
+    subscription: Subscription,
+    obj: dict,
+    *,
+    status: str,
+) -> Invoice:
+    provider_invoice_id = str(obj.get("id") or "")[:255] or None
+    invoice = None
+    if provider_invoice_id:
+        invoice = db.scalar(
+            select(Invoice).where(
+                Invoice.provider == PROVIDER_STRIPE,
+                Invoice.provider_invoice_id == provider_invoice_id,
+            )
+        )
+    if invoice is None:
+        invoice = Invoice(
+            user_id=subscription.user_id,
+            subscription_id=subscription.id,
+            provider=PROVIDER_STRIPE,
+            provider_invoice_id=provider_invoice_id,
+            currency=str(obj.get("currency") or "php").upper(),
+        )
+        db.add(invoice)
+        db.flush()
+        invoice.number = f"PLR-{invoice.id:06d}"
+    invoice.status = status
+    invoice.subtotal_cents = int(obj.get("subtotal") or 0)
+    invoice.tax_cents = int(obj.get("tax") or 0)
+    invoice.total_cents = int(obj.get("total") or 0)
+    invoice.amount_paid_cents = int(obj.get("amount_paid") or 0)
+    invoice.hosted_url = obj.get("hosted_invoice_url")
+    invoice.pdf_url = obj.get("invoice_pdf")
+    if status == "paid":
+        invoice.paid_at = datetime.now(UTC)
+        period = ((obj.get("lines") or {}).get("data") or [{}])[0].get(
+            "period"
+        ) or {}
+        raw_end = period.get("end")
+        if raw_end:
+            try:
+                invoice.period_end = datetime.fromtimestamp(
+                    int(raw_end), tz=UTC
+                )
+            except (TypeError, ValueError):
+                pass
+        if invoice.period_end and subscription.current_period_end != invoice.period_end:
+            subscription.current_period_end = invoice.period_end
+        _ensure_subscription_entitlement(
+            db,
+            db.get(User, subscription.user_id),
+            db.get(Plan, subscription.plan_id),
+            subscription,
+            "invoice.paid",
+        )
+        _record_subscription_payment(db, subscription, invoice, obj)
+    db.commit()
+    return invoice
+
+
+def _record_subscription_payment(
+    db: Session,
+    subscription: Subscription,
+    invoice: Invoice,
+    obj: dict,
+) -> Payment | None:
+    """Mirror a paid subscription invoice into the payments ledger.
+
+    Cards only create Payment rows for one-time passes in ``_extend_pass``.
+    Subscription revenue, refunds, and the admin revenue view all read the
+    payments table, so recurring invoices need a row too. The invoice's
+    payment intent is already the provider's stable identifier.
+    """
+    amount = int(obj.get("amount_paid") or obj.get("total") or 0)
+    if amount <= 0:
+        return None
+    raw_reference = (
+        obj.get("payment_intent") or obj.get("charge") or obj.get("id") or ""
+    )
+    if isinstance(raw_reference, dict):
+        raw_reference = raw_reference.get("id") or ""
+    reference = str(raw_reference)[:255]
+    if not reference:
+        return None
+
+    payment = db.scalar(
+        select(Payment).where(
+            Payment.provider == PROVIDER_STRIPE,
+            Payment.provider_payment_id == reference,
+        )
+    )
+    if payment is None:
+        payment = Payment(
+            user_id=subscription.user_id,
+            provider=PROVIDER_STRIPE,
+            provider_payment_id=reference,
+        )
+        db.add(payment)
+
+    paid_at = None
+    transitions = obj.get("status_transitions") or {}
+    raw_paid_at = transitions.get("paid_at")
+    if raw_paid_at:
+        try:
+            paid_at = datetime.fromtimestamp(int(raw_paid_at), tz=UTC)
+        except (TypeError, ValueError):
+            paid_at = None
+
+    payment.invoice_id = invoice.id
+    payment.method = "card"
+    payment.amount_cents = amount
+    payment.currency = str(obj.get("currency") or invoice.currency or "PHP").upper()
+    payment.status = "paid"
+    payment.paid_at = paid_at or datetime.now(UTC)
+    db.flush()
+    return payment
+
+
+def _apply_paymongo_event(db: Session, event: dict) -> bool:
+    data = event.get("data") or {}
+    attributes = data.get("attributes") or {}
+    event_type = str(attributes.get("type") or event.get("type") or "")
+    resource = (attributes.get("data") or {}) if attributes else {}
+    resource_id = resource.get("id")
+    resource_attributes = resource.get("attributes") or {}
+    if not resource_id:
+        return False
+
+    if event_type in {
+        "checkout_session.payment.paid",
+        "payment.paid",
+    }:
+        metadata = resource_attributes.get("metadata") or {}
+        checkout_id = metadata.get("palaro_checkout_id")
+        order = None
+        if checkout_id and str(checkout_id).isdigit():
+            order = db.get(CheckoutSession, int(checkout_id))
+        if order is None:
+            order = db.scalar(
+                select(CheckoutSession).where(
+                    CheckoutSession.provider == PROVIDER_PAYMONGO,
+                    CheckoutSession.stripe_session_id == str(resource_id),
+                )
+            )
+        if order is None:
+            return False
+        payments = resource_attributes.get("payments") or []
+        payment_id = None
+        method = order.payment_method
+        if payments:
+            first = payments[0]
+            payment_id = first.get("id")
+            source = ((first.get("attributes") or {}).get("source") or {})
+            method = source.get("type") or method
+        return _extend_pass(
+            db,
+            order,
+            provider_payment_id=payment_id or str(resource_id),
+            method=method,
+            event_type=event_type,
+        )
+
+    if event_type in {
+        "checkout_session.payment.failed",
+        "payment.failed",
+    }:
+        metadata = resource_attributes.get("metadata") or {}
+        checkout_id = metadata.get("palaro_checkout_id")
+        order = None
+        if checkout_id and str(checkout_id).isdigit():
+            order = db.get(CheckoutSession, int(checkout_id))
+        if order is None:
+            order = db.scalar(
+                select(CheckoutSession).where(
+                    CheckoutSession.provider == PROVIDER_PAYMONGO,
+                    CheckoutSession.stripe_session_id == str(resource_id),
+                )
+            )
+        if order is not None and order.status != "paid":
+            order.status = "failed"
+            order.failure_reason = str(
+                resource_attributes.get("failure_reason") or ""
+            )[:500]
+            db.commit()
+        return False
+
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Webhook event log + dispatch
+# ---------------------------------------------------------------------------
+
+
+def _event_identity(provider: str, event: dict) -> tuple[str, str, dict]:
+    if provider == PROVIDER_PAYMONGO:
+        data = event.get("data") or {}
+        event_id = str(data.get("id") or "")
+        attributes = data.get("attributes") or {}
+        event_type = str(attributes.get("type") or "")
+        return event_id, event_type, event
+    event_id = str(event.get("id") or "")
+    return event_id, str(event.get("type") or ""), event
+
+
+def apply_event(
+    db: Session, event: dict, provider: str = PROVIDER_STRIPE
+) -> bool:
+    """Store and apply one webhook event, idempotently."""
+    event_id, event_type, payload = _event_identity(provider, event)
+    if not event_id:
+        raise BillingError(
+            "invalid_payload", "The webhook event has no id.", 400
+        )
+    existing = db.scalar(
+        select(WebhookEvent).where(
+            WebhookEvent.provider == provider,
+            WebhookEvent.event_id == event_id[:255],
+        )
+    )
+    if existing is not None and existing.status == "processed":
+        return False
+    record = existing or WebhookEvent(
+        provider=provider,
+        event_id=event_id[:255],
+        event_type=event_type[:80],
+        payload=payload,
+        status="received",
+    )
+    if existing is None:
+        db.add(record)
+    record.attempts = (record.attempts or 0) + 1
+    db.commit()
+
+    try:
+        if provider == PROVIDER_PAYMONGO:
+            applied = _apply_paymongo_event(db, event)
+        else:
+            applied = _apply_stripe_event(db, event)
+    except BillingError as exc:
+        record.status = "failed"
+        record.last_error = f"{exc.code}: {exc.message}"[:500]
+        db.commit()
+        raise
+    except Exception as exc:
+        db.rollback()
+        record = db.get(WebhookEvent, record.id)
+        if record is not None:
+            record.status = "failed"
+            record.last_error = str(exc)[:500]
+            db.commit()
+        logger.exception("webhook %s %s failed", provider, event_type)
+        raise BillingError(
+            "webhook_failed", "The webhook could not be applied.", 500
+        ) from exc
+
+    record = db.get(WebhookEvent, record.id)
+    if record is not None:
+        record.status = "processed"
+        record.processed_at = datetime.now(UTC)
+        record.last_error = ""
+        db.commit()
+    return applied
+
+
+# ---------------------------------------------------------------------------
+# Subscription management
+# ---------------------------------------------------------------------------
+
+
+def current_subscription(db: Session, user: User) -> Subscription | None:
+    return db.scalar(
+        select(Subscription)
+        .where(
+            Subscription.user_id == user.id,
+            Subscription.status.in_(
+                ("active", "trialing", "past_due", "incomplete", "paused")
+            ),
+        )
+        .order_by(Subscription.created_at.desc())
+    )
+
+
+def cancel_subscription(
+    db: Session, user: User, subscription: Subscription
+) -> dict:
+    if subscription.provider == PROVIDER_STRIPE and subscription.provider_subscription_id:
+        _stripe_post(
+            f"/v1/subscriptions/{subscription.provider_subscription_id}",
+            {"cancel_at_period_end": "true"},
+        )
+    subscription.cancel_at_period_end = True
+    record_audit(
+        db,
+        actor_user_id=user.id,
+        target_user_id=user.id,
+        action="billing_subscription_canceled",
+        details={"provider": subscription.provider},
+    )
+    db.commit()
+    return {
+        "status": "cancel_scheduled",
+        "cancel_at_period_end": True,
+        "access_expires_at": ensure_utc(user.access_expires_at),
+    }
+
+
+def resume_subscription(
+    db: Session, user: User, subscription: Subscription
+) -> dict:
+    if subscription.status in {"canceled", "incomplete_expired"}:
+        raise BillingError(
+            "subscription_ended",
+            "This subscription has ended. Start a new one from the plans list.",
+            400,
+        )
+    if subscription.provider == PROVIDER_STRIPE and subscription.provider_subscription_id:
+        _stripe_post(
+            f"/v1/subscriptions/{subscription.provider_subscription_id}",
+            {"cancel_at_period_end": "false"},
+        )
+    subscription.cancel_at_period_end = False
+    record_audit(
+        db,
+        actor_user_id=user.id,
+        target_user_id=user.id,
+        action="billing_subscription_resumed",
+        details={"provider": subscription.provider},
+    )
+    db.commit()
+    return {"status": "active", "cancel_at_period_end": False}
+
+
+def billing_portal_url(db: Session, user: User) -> str:
+    """Return a hosted management URL, or the in-app billing page."""
+    subscription = current_subscription(db, user)
+    fallback = f"{settings.public_app_url.rstrip('/')}/account?tab=billing"
+    if (
+        subscription is None
+        or subscription.provider != PROVIDER_STRIPE
+        or not stripe_configured()
+    ):
+        return fallback
+    customer_id = subscription.provider_customer_id or _billing_customer_id(
+        db, user, PROVIDER_STRIPE
+    )
+    if not customer_id:
+        return fallback
+    return_url = (
+        settings.stripe_portal_return_url.strip()
+        or f"{settings.public_app_url.rstrip('/')}/account?tab=billing"
+    )
+    session = _stripe_post(
+        "/v1/billing_portal/sessions",
+        {"customer": customer_id, "return_url": return_url},
+    )
+    return str(session.get("url") or fallback)
+
+
+def refund_payment(
+    db: Session,
+    payment: Payment,
+    *,
+    amount_cents: int,
+    reason: str,
+    admin_user_id: int | None = None,
+) -> Refund:
+    amount_cents = max(0, int(amount_cents))
+    remaining = payment.amount_cents - (payment.refunded_cents or 0)
+    if amount_cents <= 0 or amount_cents > remaining:
+        raise BillingError(
+            "invalid_refund",
+            "The refund amount must be positive and no more than the unrefunded balance.",
+            400,
+        )
+    provider_refund_id: str | None = None
+    if payment.provider == PROVIDER_STRIPE and payment.provider_payment_id:
+        response = _stripe_post(
+            "/v1/refunds",
+            {
+                "payment_intent": payment.provider_payment_id,
+                "amount": str(amount_cents),
+                "reason": "requested_by_customer",
+            },
+        )
+        provider_refund_id = str(response.get("id") or "")[:255] or None
+    elif payment.provider == PROVIDER_PAYMONGO and payment.provider_payment_id:
+        response = _paymongo_post(
+            "/v1/refunds",
+            {
+                "data": {
+                    "attributes": {
+                        "amount": amount_cents,
+                        "payment_id": payment.provider_payment_id,
+                        "reason": "others",
+                        "notes": reason[:255],
+                    }
+                }
+            },
+        )
+        provider_refund_id = str((response.get("data") or {}).get("id") or "")[
+            :255
+        ] or None
+
+    payment.refunded_cents = (payment.refunded_cents or 0) + amount_cents
+    invoice = db.get(Invoice, payment.invoice_id) if payment.invoice_id else None
+    if invoice is not None:
+        invoice.amount_refunded_cents = (
+            invoice.amount_refunded_cents or 0
+        ) + amount_cents
+    refund = Refund(
+        user_id=payment.user_id,
+        payment_id=payment.id,
+        invoice_id=payment.invoice_id,
+        provider=payment.provider,
+        provider_refund_id=provider_refund_id,
+        amount_cents=amount_cents,
+        currency=payment.currency,
+        reason=reason[:500],
+        status="processed" if provider_refund_id else "recorded",
+        created_by_id=admin_user_id,
+    )
+    db.add(refund)
+    record_audit(
+        db,
+        actor_user_id=admin_user_id,
+        target_user_id=payment.user_id,
+        action="billing_refund_issued",
+        details={
+            "amount_cents": amount_cents,
+            "currency": payment.currency,
+            "provider": payment.provider,
+        },
+    )
+    db.commit()
+    return refund
+
+
+# ---------------------------------------------------------------------------
+# Admin reporting
+# ---------------------------------------------------------------------------
+
+
+def revenue_summary(db: Session) -> dict:
+    now = datetime.now(UTC)
+    since = now - timedelta(days=30)
+    subscriptions = list(
+        db.execute(
+            select(Subscription).where(
+                Subscription.status.in_(("active", "trialing", "past_due"))
+            )
+        ).scalars()
+    )
+    mrr_cents = 0
+    for subscription in subscriptions:
+        plan = (
+            db.get(Plan, subscription.plan_id)
+            if subscription.plan_id
+            else None
+        )
+        if plan is not None and subscription.status in {"active", "trialing"}:
+            mrr_cents += plan.price_cents
+    payments = list(
+        db.execute(
+            select(Payment).where(
+                Payment.status == "paid", Payment.paid_at >= since
+            )
+        ).scalars()
+    )
+    refunds = list(
+        db.execute(select(Refund).where(Refund.created_at >= since)).scalars()
+    )
+    gross_cents = sum(payment.amount_cents for payment in payments)
+    refunded_cents = sum(refund.amount_cents for refund in refunds)
+    return {
+        "currency": settings.billing_currency,
+        "mrr_cents": mrr_cents,
+        "active_subscriptions": sum(
+            1 for row in subscriptions if row.status in {"active", "trialing"}
+        ),
+        "past_due_subscriptions": sum(
+            1 for row in subscriptions if row.status == "past_due"
+        ),
+        "gross_30d_cents": gross_cents,
+        "refunded_30d_cents": refunded_cents,
+        "net_30d_cents": gross_cents - refunded_cents,
+        "payments_30d": len(payments),
+        "refunds_30d": len(refunds),
+    }
+
+
 __all__ = [
+    "PROVIDER_MANUAL",
+    "PROVIDER_PAYMONGO",
+    "PROVIDER_STRIPE",
     "BillingError",
+    "active_provider",
     "apply_event",
+    "available_methods",
     "billing_enabled",
+    "billing_portal_url",
+    "cancel_subscription",
     "create_checkout",
+    "current_subscription",
+    "paymongo_configured",
+    "plan_price",
+    "refund_payment",
+    "resume_subscription",
+    "revenue_summary",
+    "stripe_configured",
+    "verify_paymongo_webhook",
     "verify_webhook",
 ]

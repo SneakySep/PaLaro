@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import math
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -17,6 +18,7 @@ from app.core.security import (
     token_hash,
     verify_password,
 )
+from app.models.account import LegalAcceptance, TwoFactorRecoveryCode
 from app.models.auth import AuditEvent, Invite, User, UserSession
 from app.services.plans import plan_features, plan_max_sessions
 
@@ -41,10 +43,19 @@ def normalize_email(email: str) -> str:
 
 def effective_status(user: User, now: datetime | None = None) -> str:
     now = ensure_utc(now) or datetime.now(UTC)
+    if user.status == "deleted":
+        return "deleted"
     if user.status == "suspended":
         return "suspended"
+    if user.status == "pending_verification":
+        return "pending_verification"
     if user.status == "pending":
         return "pending"
+    # A verified account with no plan and no access window has signed up but
+    # not subscribed yet. It can reach billing and account settings, nothing
+    # else.
+    if user.plan_id is None and ensure_utc(user.access_expires_at) is None:
+        return "inactive"
     starts = ensure_utc(user.access_starts_at)
     if starts is not None and starts > now:
         return "scheduled"
@@ -54,18 +65,57 @@ def effective_status(user: User, now: datetime | None = None) -> str:
     return "active"
 
 
-def ensure_active(user: User, now: datetime | None = None) -> None:
-    status = effective_status(user, now)
+def ensure_authenticated(user: User) -> None:
+    """Require a usable session, without requiring an active paid window.
+
+    Account and billing screens use this so an expired or not-yet-subscribed
+    customer can still sign in, renew, export their data, or close the account.
+    """
+    status = effective_status(user)
+    if status == "deleted":
+        raise AuthError(
+            "account_deleted",
+            "This account has been closed.",
+            401,
+        )
     if status == "suspended":
         raise AuthError(
             "account_suspended",
-            "This account is suspended. Contact the administrator.",
+            "This account is suspended. Contact support if you think this is a mistake.",
+            403,
+        )
+
+
+def ensure_active(user: User, now: datetime | None = None) -> None:
+    status = effective_status(user, now)
+    if status == "deleted":
+        raise AuthError(
+            "account_deleted",
+            "This account has been closed.",
+            401,
+        )
+    if status == "suspended":
+        raise AuthError(
+            "account_suspended",
+            "This account is suspended. Contact support if you think this is a mistake.",
+            403,
+        )
+    if status == "pending_verification":
+        raise AuthError(
+            "email_verification_required",
+            "Verify your email address to continue. Check your inbox for the link.",
             403,
         )
     if status == "pending":
         raise AuthError(
             "activation_required",
             "This account has not been activated yet.",
+            403,
+        )
+    if status == "inactive":
+        raise AuthError(
+            "subscription_required",
+            "Choose a plan to unlock predictions and props.",
             403,
         )
     if status == "scheduled":
@@ -77,7 +127,7 @@ def ensure_active(user: User, now: datetime | None = None) -> None:
     if status == "expired":
         raise AuthError(
             "access_expired",
-            "This account's access has expired. Contact the administrator to renew.",
+            "Your plan has ended. Renew in Account → Billing to keep your access.",
             403,
         )
 
@@ -135,7 +185,15 @@ def authenticate(
     user.last_login_at = now
     db.commit()
     db.refresh(user)
-    ensure_active(user, now)
+    if effective_status(user, now) == "pending_verification":
+        raise AuthError(
+            "email_verification_required",
+            "Verify your email address to continue. Check your inbox for the link.",
+            403,
+        )
+    # Expired and not-yet-subscribed accounts may still sign in so they can
+    # renew or manage the account; only suspension and closure block login.
+    ensure_authenticated(user)
     return user
 
 
@@ -378,6 +436,245 @@ def record_audit(
     db.flush()
 
 
+def record_legal_acceptance(
+    db: Session,
+    user: User,
+    *,
+    document: str,
+    version: str,
+    ip: str | None = None,
+    user_agent: str | None = None,
+) -> LegalAcceptance:
+    """Append a versioned record of a user accepting a policy document."""
+    acceptance = LegalAcceptance(
+        user_id=user.id,
+        document=document,
+        version=version,
+        accepted_at=datetime.now(UTC),
+        ip=ip,
+        user_agent=(user_agent or "")[:255] or None,
+    )
+    db.add(acceptance)
+    db.flush()
+    return acceptance
+
+
+def create_action_token(
+    db: Session,
+    user: User,
+    *,
+    purpose: str,
+    hours: int,
+    sent_to: str | None = None,
+) -> tuple[str, Invite]:
+    """Create a single-use token for email verification or a password reset."""
+    now = datetime.now(UTC)
+    raw = new_token()
+    invite = Invite(
+        user_id=user.id,
+        token_hash=token_hash(raw),
+        purpose=purpose,
+        sent_to=(sent_to or "")[:255] or None,
+        expires_at=now + timedelta(hours=max(1, hours)),
+        created_at=now,
+    )
+    db.add(invite)
+    db.flush()
+    return raw, invite
+
+
+def consume_action_token(
+    db: Session,
+    raw_token: str,
+    *,
+    purpose: str,
+) -> User:
+    """Validate and consume a single-use token, returning its owner."""
+    now = datetime.now(UTC)
+    invite = db.scalar(
+        select(Invite).where(
+            Invite.token_hash == token_hash(raw_token),
+            Invite.used_at.is_(None),
+            Invite.purpose == purpose,
+        )
+    )
+    if invite is None:
+        raise AuthError(
+            "invalid_token", "This link is invalid or has already been used.", 400
+        )
+    expires = ensure_utc(invite.expires_at)
+    if expires is None or expires <= now:
+        raise AuthError("invalid_token", "This link has expired.", 400)
+    invite.used_at = now
+    user = invite.user
+    db.flush()
+    return user
+
+
+def generate_referral_code(db: Session) -> str:
+    """A short, unique, human-friendly referral code."""
+    for _ in range(10):
+        code = secrets.token_hex(3).upper()
+        exists = db.scalar(select(User.id).where(User.referral_code == code))
+        if exists is None:
+            return code
+    return secrets.token_hex(4).upper()
+
+
+def signup_user(
+    db: Session,
+    *,
+    email: str,
+    password: str,
+    name: str,
+    ip: str | None = None,
+    user_agent: str | None = None,
+    utm_source: str | None = None,
+    utm_medium: str | None = None,
+    utm_campaign: str | None = None,
+) -> tuple[User, str]:
+    """Create a pending, unverified account and return its verification token."""
+    try:
+        password_hash = hash_password(password)
+    except PasswordPolicyError as exc:
+        raise AuthError("weak_password", str(exc), 400) from exc
+
+    user = User(
+        email=normalize_email(email),
+        name=name.strip()[:120],
+        password_hash=password_hash,
+        role="user",
+        status="pending_verification",
+        plan_id=None,
+        access_starts_at=None,
+        access_expires_at=None,
+        email_verified_at=None,
+        signup_ip=ip,
+        utm_source=(utm_source or "")[:120] or None,
+        utm_medium=(utm_medium or "")[:120] or None,
+        utm_campaign=(utm_campaign or "")[:120] or None,
+        referral_code=generate_referral_code(db),
+    )
+    db.add(user)
+    db.flush()
+    record_legal_acceptance(
+        db,
+        user,
+        document="terms",
+        version=settings.terms_version,
+        ip=ip,
+        user_agent=user_agent,
+    )
+    record_legal_acceptance(
+        db,
+        user,
+        document="privacy",
+        version=settings.privacy_version,
+        ip=ip,
+        user_agent=user_agent,
+    )
+    raw, _ = create_action_token(
+        db,
+        user,
+        purpose="verify_email",
+        hours=settings.auth_email_verification_hours,
+    )
+    db.commit()
+    db.refresh(user)
+    return user, raw
+
+
+def verify_email_address(db: Session, raw_token: str) -> User:
+    user = consume_action_token(db, raw_token, purpose="verify_email")
+    if user.email_verified_at is None:
+        user.email_verified_at = datetime.now(UTC)
+    if user.status == "pending_verification":
+        user.status = "inactive"
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def request_password_reset(
+    db: Session, email: str
+) -> tuple[User, str] | tuple[None, None]:
+    """Create a reset token for an eligible account, without revealing match."""
+    user = db.scalar(select(User).where(User.email == normalize_email(email)))
+    if user is None or user.status in {"deleted"} or not user.password_hash:
+        return None, None
+    raw, _ = create_action_token(
+        db,
+        user,
+        purpose="reset_password",
+        hours=settings.auth_password_reset_hours,
+    )
+    db.commit()
+    return user, raw
+
+
+def reset_password(db: Session, raw_token: str, new_password: str) -> User:
+    user = consume_action_token(db, raw_token, purpose="reset_password")
+    try:
+        user.password_hash = hash_password(new_password)
+    except PasswordPolicyError as exc:
+        raise AuthError("weak_password", str(exc), 400) from exc
+    user.failed_attempts = 0
+    user.locked_until = None
+    user.must_change_password = False
+    if user.status == "pending_verification":
+        # Clicking the emailed reset link proves control of the address.
+        user.email_verified_at = user.email_verified_at or datetime.now(UTC)
+        user.status = "inactive"
+    db.commit()
+    revoke_all_sessions(db, user.id)
+    db.refresh(user)
+    return user
+
+
+def _hash_recovery_code(code: str) -> str:
+    normalized = code.strip().lower().replace(" ", "")
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def generate_recovery_codes(db: Session, user: User) -> list[str]:
+    """Replace all recovery codes for a user and return the plaintext once."""
+    for existing in db.execute(
+        select(TwoFactorRecoveryCode).where(
+            TwoFactorRecoveryCode.user_id == user.id
+        )
+    ).scalars():
+        db.delete(existing)
+    codes: list[str] = []
+    for _ in range(max(1, settings.auth_max_recovery_codes)):
+        raw = secrets.token_hex(5)
+        display = f"{raw[:5]}-{raw[5:]}"
+        codes.append(display)
+        db.add(
+            TwoFactorRecoveryCode(
+                user_id=user.id,
+                code_hash=_hash_recovery_code(display),
+            )
+        )
+    db.commit()
+    return codes
+
+
+def consume_recovery_code(db: Session, user: User, code: str) -> bool:
+    now = datetime.now(UTC)
+    record = db.scalar(
+        select(TwoFactorRecoveryCode).where(
+            TwoFactorRecoveryCode.user_id == user.id,
+            TwoFactorRecoveryCode.code_hash == _hash_recovery_code(code),
+            TwoFactorRecoveryCode.used_at.is_(None),
+        )
+    )
+    if record is None:
+        return False
+    record.used_at = now
+    db.commit()
+    return True
+
+
 def plan_payload(user: User) -> dict:
     plan = user.plan
     features = plan_features(plan)
@@ -386,7 +683,7 @@ def plan_payload(user: User) -> dict:
         "name": plan.name if plan else "No plan",
         "rank": plan.rank if plan else 0,
         "price_cents": plan.price_cents if plan else 0,
-        "currency": plan.currency if plan else "USD",
+        "currency": plan.currency if plan else settings.billing_currency,
         "features": features,
         "max_sessions": plan_max_sessions(plan),
     }
@@ -412,6 +709,10 @@ def user_payload(user: User, *, now: datetime | None = None) -> dict:
         "two_factor_required": bool(
             user.role == "admin" and settings.admin_require_2fa
         ),
+        "email_verified": user.email_verified_at is not None,
+        "timezone": user.timezone,
+        "locale": user.locale,
+        "referral_code": user.referral_code,
     }
 
 

@@ -16,7 +16,14 @@ from app.core.config import settings
 from app.core.security import hash_password
 from app.db.session import get_db
 from app.main import create_app
-from app.models import CheckoutSession, Entitlement, Plan, User
+from app.models import (
+    CheckoutSession,
+    Entitlement,
+    Payment,
+    Plan,
+    Subscription,
+    User,
+)
 from app.services import billing
 from app.services.plans import ensure_default_plans
 
@@ -78,6 +85,7 @@ def _login(client: TestClient, email: str) -> None:
 def _enable_billing(monkeypatch) -> None:
     monkeypatch.setattr(settings, "stripe_secret_key", "sk_test_123")
     monkeypatch.setattr(settings, "stripe_webhook_secret", WEBHOOK_SECRET)
+    monkeypatch.setattr(settings, "billing_provider", "stripe")
     monkeypatch.setattr(settings, "billing_access_days", 30)
     monkeypatch.setattr(settings, "public_app_url", "https://palaro.test")
 
@@ -162,7 +170,7 @@ def test_checkout_requires_csrf_and_enabled_billing(
     assert disabled.json()["detail"]["code"] == "billing_disabled"
 
 
-def test_checkout_creates_a_pending_stripe_session(
+def test_checkout_creates_a_pending_stripe_subscription(
     client, db_session, monkeypatch
 ) -> None:
     _enable_billing(monkeypatch)
@@ -170,7 +178,11 @@ def test_checkout_creates_a_pending_stripe_session(
 
     def fake_post(path: str, payload: dict) -> dict:
         sent.append({"path": path, "payload": payload})
-        return {"id": "cs_test_123", "url": "https://checkout.stripe.test/1"}
+        return {
+            "id": "cs_test_123",
+            "url": "https://checkout.stripe.test/1",
+            "subscription": "sub_test_123",
+        }
 
     monkeypatch.setattr(billing, "_stripe_post", fake_post)
     _user(db_session, "user@example.com", plan_key="starter")
@@ -178,19 +190,22 @@ def test_checkout_creates_a_pending_stripe_session(
 
     response = client.post(
         "/api/v1/billing/checkout",
-        json={"plan_key": "pro"},
+        json={"plan_key": "pro", "method": "card"},
         headers=_csrf(client),
     )
     assert response.status_code == 200
     body = response.json()
     assert body["checkout_url"].startswith("https://checkout.stripe.test/")
     assert body["plan_key"] == "pro"
-    assert body["amount_cents"] == 2900
+    assert body["mode"] == "subscription"
+    assert body["amount_cents"] == 79900
+    assert body["currency"] == "PHP"
 
     assert sent and sent[0]["path"] == "/v1/checkout/sessions"
     payload = sent[0]["payload"]
-    assert payload["mode"] == "payment"
-    assert payload["line_items[0][price_data][unit_amount]"] == "2900"
+    assert payload["mode"] == "subscription"
+    assert payload["line_items[0][price_data][unit_amount]"] == "79900"
+    assert payload["line_items[0][price_data][recurring][interval]"] == "month"
     assert payload["metadata[palaro_plan_key]"] == "pro"
     assert payload["success_url"].startswith("https://palaro.test/account")
     assert "checkout=success" in payload["success_url"]
@@ -202,8 +217,35 @@ def test_checkout_creates_a_pending_stripe_session(
     )
     assert order is not None
     assert order.status == "open"
+    assert order.mode == "subscription"
     assert order.user_id > 0
-    assert order.amount_cents == 2900
+    assert order.amount_cents == 79900
+
+
+def test_checkout_can_create_a_one_time_pass(
+    client, db_session, monkeypatch
+) -> None:
+    _enable_billing(monkeypatch)
+    sent: list[dict] = []
+
+    def fake_post(path: str, payload: dict) -> dict:
+        sent.append({"path": path, "payload": payload})
+        return {"id": "cs_pass_1", "url": "https://checkout.stripe.test/pass"}
+
+    monkeypatch.setattr(billing, "_stripe_post", fake_post)
+    _user(db_session, "user@example.com", plan_key="starter")
+    _login(client, "user@example.com")
+
+    response = client.post(
+        "/api/v1/billing/checkout",
+        json={"plan_key": "pro", "method": "gcash"},
+        headers=_csrf(client),
+    )
+    assert response.status_code == 200
+    assert response.json()["mode"] == "payment"
+    payload = sent[0]["payload"]
+    assert payload["mode"] == "payment"
+    assert "recurring" not in " ".join(payload.keys())
 
 
 def test_checkout_blocks_plan_downgrades(client, db_session, monkeypatch) -> None:
@@ -231,8 +273,8 @@ def test_signed_webhook_grants_access_once(
         plan_id=_plan(db_session, "pro").id,
         stripe_session_id="cs_test_webhook",
         status="open",
-        amount_cents=2900,
-        currency="USD",
+        amount_cents=79900,
+        currency="PHP",
         access_days=30,
     )
     db_session.add(order)
@@ -254,7 +296,7 @@ def test_signed_webhook_grants_access_once(
     )
     assert entitlement is not None
     assert entitlement.source == "stripe"
-    assert entitlement.amount_paid_cents == 2900
+    assert entitlement.amount_paid_cents == 79900
     assert entitlement.payment_reference == "pi_test_123"
 
     replay = _post_webhook(client, _event(order))
@@ -293,8 +335,8 @@ def test_webhook_rejects_bad_signatures(client, db_session, monkeypatch) -> None
         plan_id=_plan(db_session, "pro").id,
         stripe_session_id="cs_test_bad_sig",
         status="open",
-        amount_cents=2900,
-        currency="USD",
+        amount_cents=79900,
+        currency="PHP",
         access_days=30,
     )
     db_session.add(order)
@@ -311,6 +353,92 @@ def test_webhook_rejects_bad_signatures(client, db_session, monkeypatch) -> None
     )
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "invalid_signature"
+
+
+def test_paid_subscription_invoice_records_revenue_once(
+    client, db_session, monkeypatch
+) -> None:
+    _enable_billing(monkeypatch)
+    user = _user(db_session, "subscriber@example.com", plan_key="starter")
+    subscription = Subscription(
+        user_id=user.id,
+        plan_id=_plan(db_session, "pro").id,
+        provider="stripe",
+        provider_customer_id="cus_test_invoice",
+        provider_subscription_id="sub_test_invoice",
+        status="active",
+    )
+    db_session.add(subscription)
+    db_session.commit()
+    db_session.refresh(subscription)
+
+    now = datetime.now(UTC)
+    period_start = int(now.timestamp())
+    period_end = int((now + timedelta(days=30)).timestamp())
+    event = {
+        "id": "evt_invoice_paid_1",
+        "type": "invoice.paid",
+        "data": {
+            "object": {
+                "id": "in_test_paid_1",
+                "subscription": subscription.provider_subscription_id,
+                "payment_intent": "pi_test_invoice_1",
+                "amount_paid": 79900,
+                "subtotal": 79900,
+                "tax": 0,
+                "total": 79900,
+                "currency": "php",
+                "hosted_invoice_url": "https://invoice.stripe.test/in_test_paid_1",
+                "lines": {
+                    "data": [
+                        {"period": {"start": period_start, "end": period_end}}
+                    ]
+                },
+                "status_transitions": {"paid_at": period_start},
+            }
+        },
+    }
+
+    first = _post_webhook(client, event)
+    assert first.status_code == 200
+    assert first.json()["applied"] is True
+
+    db_session.expire_all()
+    payment = db_session.scalar(
+        select(Payment).where(
+            Payment.provider_payment_id == "pi_test_invoice_1"
+        )
+    )
+    assert payment is not None
+    assert payment.amount_cents == 79900
+    assert payment.currency == "PHP"
+    assert payment.method == "card"
+    assert payment.status == "paid"
+    assert payment.paid_at is not None
+
+    entitlement = db_session.scalar(
+        select(Entitlement).where(Entitlement.subscription_id == subscription.id)
+    )
+    assert entitlement is not None
+    assert entitlement.amount_paid_cents == 79900
+    summary = billing.revenue_summary(db_session)
+    assert summary["gross_30d_cents"] == 79900
+    assert summary["net_30d_cents"] == 79900
+
+    replay = _post_webhook(client, event)
+    assert replay.status_code == 200
+    assert replay.json()["applied"] is False
+    count = len(
+        db_session.execute(
+            select(Payment).where(
+                Payment.provider_payment_id == "pi_test_invoice_1"
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert count == 1
+    assert billing.revenue_summary(db_session)["gross_30d_cents"] == 79900
 
 
 def test_webhook_ignores_unknown_sessions(client, monkeypatch) -> None:

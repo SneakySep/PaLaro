@@ -19,19 +19,21 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   {
-    href: "/",
+    href: "/dashboard",
     label: "Games",
-    match: (pathname, tab) => pathname === "/" && !tab,
+    match: (pathname, tab) => pathname.startsWith("/dashboard") && !tab,
   },
   {
-    href: "/?tab=props",
+    href: "/dashboard?tab=props",
     label: "Props",
-    match: (pathname, tab) => pathname === "/" && tab === "props",
+    match: (pathname, tab) =>
+      pathname.startsWith("/dashboard") && tab === "props",
   },
   {
-    href: "/?tab=browse",
+    href: "/dashboard?tab=browse",
     label: "Archive",
-    match: (pathname, tab) => pathname === "/" && tab === "browse",
+    match: (pathname, tab) =>
+      pathname.startsWith("/dashboard") && tab === "browse",
   },
   {
     href: "/teams",
@@ -133,38 +135,74 @@ function ApiStatus() {
 /**
  * App chrome: the slim league strip plus the main navigation.
  *
- * The strip carries the invite-only context and plan, while the white bar
+ * The strip carries the account's access state and plan, while the white bar
  * stays close to an NBA broadcast header: wordmark, flat nav, red active rule.
  */
 export function SiteHeader() {
   const { user } = useAuth();
-  const teamsQuery = useQuery({ queryKey: ["teams"], queryFn: getTeams });
+  const active = user?.status === "active";
+  const teamsQuery = useQuery({
+    queryKey: ["teams"],
+    queryFn: getTeams,
+    enabled: active,
+  });
   const days = user?.days_remaining;
+  const access =
+    user == null
+      ? null
+      : user.status === "active"
+        ? { label: "Access active", dot: "bg-[#54d39a]" }
+        : user.status === "expired"
+          ? { label: "Access ended", dot: "bg-[#e6b450]" }
+          : user.status === "scheduled"
+            ? { label: "Access scheduled", dot: "bg-[#e6b450]" }
+            : user.status === "inactive"
+              ? { label: "No active plan", dot: "bg-white/40" }
+              : user.status === "pending_verification"
+                ? { label: "Verify email", dot: "bg-[#e6b450]" }
+                : {
+                    label: user.status.replace(/_/g, " "),
+                    dot: "bg-[#e45454]",
+                  };
+  const accessDetail =
+    user == null
+      ? null
+      : user.status === "inactive"
+        ? "Choose a plan"
+        : user.status === "expired"
+          ? "Renew to continue"
+          : user.status === "scheduled"
+            ? "Starts soon"
+            : user.status === "pending_verification"
+              ? "Check your inbox"
+              : days == null
+                ? "No expiry"
+                : days === 0
+                  ? "Ends today"
+                  : `${days} days left`;
 
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-surface/90 backdrop-blur-xl">
       <div className="bg-league text-league-ink">
         <div className="mx-auto flex h-7 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-8">
           <p className="truncate text-[9px] font-semibold uppercase tracking-[0.18em] text-league-muted">
-            <span className="sm:hidden">NBA · Members only</span>
-            <span className="hidden sm:inline">NBA predictions · Members only</span>
+            <span className="sm:hidden">NBA · Predictions</span>
+            <span className="hidden sm:inline">
+              NBA predictions · Built for the Philippines
+            </span>
           </p>
           <div className="flex shrink-0 items-center gap-3 text-[9px] font-semibold uppercase tracking-[0.14em]">
-            {user && (
+            {user && access && (
               <>
                 <span className="inline-flex items-center gap-1.5">
                   <span
-                    className="h-1.5 w-1.5 rounded-full bg-[#54d39a]"
+                    className={`h-1.5 w-1.5 rounded-full ${access.dot}`}
                     aria-hidden="true"
                   />
-                  Access active
+                  {access.label}
                 </span>
                 <span className="hidden text-league-muted sm:inline">
-                  {days == null
-                    ? "No expiry"
-                    : days === 0
-                      ? "Ends today"
-                      : `${days} days left`}
+                  {accessDetail}
                 </span>
                 <span className="rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[9px] font-bold tracking-[0.12em]">
                   {user.plan.name}
@@ -176,7 +214,7 @@ export function SiteHeader() {
       </div>
 
       <div className="mx-auto flex h-16 max-w-[1440px] items-center gap-3 px-4 sm:px-8">
-        <Logo showTagline className="shrink-0" />
+        <Logo href="/dashboard" showTagline className="shrink-0" />
 
         <Suspense fallback={<NavFallback />}>
           <NavLinks />

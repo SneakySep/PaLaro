@@ -257,7 +257,7 @@ function ShellSkeleton() {
   );
 }
 
-export default function Home() {
+export default function DashboardPage() {
   return (
     <Suspense fallback={<ShellSkeleton />}>
       <HomeContent />

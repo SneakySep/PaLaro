@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "./AuthProvider";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { Logo } from "@/components/ui/Logo";
@@ -103,15 +103,27 @@ function AccessNotice({
  * the cases a cookie cannot: revoked sessions, expired access, and suspended
  * accounts. The API remains the authority on every request.
  */
-export function AuthGate({ children }: { children: React.ReactNode }) {
+function AuthGateInner({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const { user, loading, issue, refresh, logout } = useAuth();
+  const needsPlan =
+    user != null &&
+    user.role !== "admin" &&
+    (user.status === "inactive" ||
+      user.status === "expired" ||
+      user.status === "scheduled");
 
   useEffect(() => {
     if (loading || user || issue) return;
     const current = `${window.location.pathname}${window.location.search}`;
     router.replace(`/login?next=${encodeURIComponent(current)}`);
   }, [loading, user, issue, router]);
+
+  useEffect(() => {
+    if (!needsPlan || pathname.startsWith("/account")) return;
+    router.replace("/account?tab=billing");
+  }, [needsPlan, pathname, router]);
 
   if (loading) {
     return (
@@ -136,9 +148,30 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     );
   }
 
+  if (needsPlan && !pathname.startsWith("/account")) {
+    return <FullPageSkeleton label="Opening billing…" />;
+  }
+
   if (!user) {
     return <FullPageSkeleton label="Taking you to sign in…" />;
   }
 
   return <>{children}</>;
+}
+
+export function AuthGate({ children }: { children: React.ReactNode }) {
+  return (
+    <Suspense
+      fallback={
+        <div className="relative">
+          <div className="absolute right-4 top-4 z-10">
+            <ThemeToggle />
+          </div>
+          <FullPageSkeleton label="Checking your session…" />
+        </div>
+      }
+    >
+      <AuthGateInner>{children}</AuthGateInner>
+    </Suspense>
+  );
 }

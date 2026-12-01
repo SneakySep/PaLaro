@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.router import api_router
@@ -61,6 +61,31 @@ def create_app() -> FastAPI:
     @app.get("/health", tags=["meta"])
     def health() -> dict:
         return {"status": "ok", "app": settings.app_name, "version": settings.version}
+
+    @app.get("/health/live", tags=["meta"])
+    def health_live() -> dict:
+        """Process liveness; no dependencies are touched."""
+        return {"status": "ok"}
+
+    @app.get("/health/ready", tags=["meta"])
+    def health_ready(response: Response) -> dict:
+        """Readiness: the API is only ready when the database answers."""
+        from sqlalchemy import text
+
+        from app.db.session import engine
+
+        try:
+            with engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+        except Exception:
+            response.status_code = 503
+            return {"status": "unavailable", "database": "error"}
+        return {
+            "status": "ready",
+            "database": "ok",
+            "app": settings.app_name,
+            "version": settings.version,
+        }
 
     return app
 

@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { isPublicPath } from "@/lib/public-routes";
+
 /**
  * Optimistic gate: bounce requests with no session cookie to /login.
  *
@@ -8,11 +10,10 @@ import { NextResponse, type NextRequest } from "next/server";
  * round trip for signed-out visitors.
  */
 const SESSION_COOKIE = "palaro_session";
-const PUBLIC_PATHS = new Set(["/login", "/activate", "/manifest.webmanifest"]);
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  if (PUBLIC_PATHS.has(pathname)) return NextResponse.next();
+  if (isPublicPath(pathname)) return NextResponse.next();
   if (request.cookies.has(SESSION_COOKIE)) return NextResponse.next();
 
   const login = new URL("/login", request.url);

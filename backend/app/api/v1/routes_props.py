@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -25,6 +25,7 @@ from app.services.player_predictor import (
     build_slate,
     get_player_artifact,
 )
+from app.services.rate_limit import enforce as enforce_rate_limit
 from data_pipeline.training.player_model import model_is_ready
 
 router = APIRouter()
@@ -91,6 +92,7 @@ def list_prop_dates(db: Session = Depends(get_db)) -> PropDates:
 
 @router.get("/props", response_model=PropsSlate)
 def list_props(
+    request: Request,
     on_date: date | None = Query(
         default=None,
         alias="date",
@@ -104,6 +106,12 @@ def list_props(
     user: User = Depends(get_current_user),
 ) -> PropsSlate:
     """Player projections and over/under prices for an upcoming slate."""
+    enforce_rate_limit(
+        request,
+        "props",
+        limit=settings.rate_limit_expensive_per_minute,
+        window_seconds=60,
+    )
     features = _props_features(user)
     try:
         slate = build_slate(db, on_date)
@@ -118,11 +126,18 @@ def list_props(
 
 @router.post("/parlay", response_model=ParlayResponse)
 def price_parlay_endpoint(
-    request: ParlayRequest,
+    request: Request,
+    payload: ParlayRequest,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> ParlayResponse:
     """Joint probability (and optional EV) for the plan's allowed legs."""
+    enforce_rate_limit(
+        request,
+        "parlay",
+        limit=settings.rate_limit_expensive_per_minute,
+        window_seconds=60,
+    )
     features = plan_features(user.plan)
     if not features.get("parlay"):
         raise HTTPException(
@@ -134,7 +149,7 @@ def price_parlay_endpoint(
             },
         )
     max_legs = int(features.get("parlay_max_legs") or 0)
-    if len(request.legs) > max_legs:
+    if len(payload.legs) > max_legs:
         raise HTTPException(
             status_code=403,
             detail={
@@ -145,7 +160,7 @@ def price_parlay_endpoint(
             },
         )
     max_draws = int(features.get("parlay_max_draws") or 0)
-    if request.draws > max_draws:
+    if payload.draws > max_draws:
         raise HTTPException(
             status_code=403,
             detail={
@@ -156,7 +171,7 @@ def price_parlay_endpoint(
             },
         )
     try:
-        return price_parlay(db, request)
+        return price_parlay(db, payload)
     except ParlayValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except PlayerModelNotReadyError as exc:

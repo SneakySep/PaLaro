@@ -26,7 +26,7 @@ class Plan(Base):
     name: Mapped[str] = mapped_column(String(60))
     rank: Mapped[int] = mapped_column(Integer, default=0)
     price_cents: Mapped[int] = mapped_column(Integer, default=0)
-    currency: Mapped[str] = mapped_column(String(8), default="USD")
+    currency: Mapped[str] = mapped_column(String(8), default="PHP")
     features: Mapped[dict] = mapped_column(JSON, default=dict)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -44,7 +44,7 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(120), default="")
     password_hash: Mapped[str | None] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(16), default="user", index=True)
-    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
     plan_id: Mapped[int | None] = mapped_column(ForeignKey("plans.id"))
     access_starts_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), default=utcnow
@@ -62,6 +62,23 @@ class User(Base):
     )
     notes: Mapped[str] = mapped_column(Text, default="")
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # ---- Self-serve lifecycle ----
+    email_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    pending_email: Mapped[str | None] = mapped_column(String(255))
+    timezone: Mapped[str] = mapped_column(String(64), default="Asia/Manila")
+    locale: Mapped[str] = mapped_column(String(16), default="en-PH")
+    marketing_opt_in: Mapped[bool] = mapped_column(Boolean, default=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    signup_ip: Mapped[str | None] = mapped_column(String(64))
+    utm_source: Mapped[str | None] = mapped_column(String(120))
+    utm_medium: Mapped[str | None] = mapped_column(String(120))
+    utm_campaign: Mapped[str | None] = mapped_column(String(120))
+    referral_code: Mapped[str | None] = mapped_column(
+        String(24), unique=True, index=True
+    )
+    referred_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow
     )
@@ -123,6 +140,7 @@ class Invite(Base):
         String(64), unique=True, index=True
     )
     purpose: Mapped[str] = mapped_column(String(16), default="invite")
+    sent_to: Mapped[str | None] = mapped_column(String(255))
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), index=True
     )
@@ -149,6 +167,10 @@ class Entitlement(Base):
     )
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     source: Mapped[str] = mapped_column(String(24), default="manual")
+    subscription_id: Mapped[int | None] = mapped_column(
+        ForeignKey("subscriptions.id")
+    )
+    invoice_id: Mapped[int | None] = mapped_column(ForeignKey("invoices.id"))
     amount_paid_cents: Mapped[int | None] = mapped_column(Integer)
     payment_reference: Mapped[str | None] = mapped_column(String(120))
     notes: Mapped[str] = mapped_column(Text, default="")
@@ -176,9 +198,19 @@ class CheckoutSession(Base):
     stripe_session_id: Mapped[str | None] = mapped_column(
         String(255), unique=True, index=True
     )
+    provider: Mapped[str] = mapped_column(String(24), default="stripe")
+    mode: Mapped[str] = mapped_column(String(16), default="payment")
+    plan_price_id: Mapped[int | None] = mapped_column(
+        ForeignKey("plan_prices.id")
+    )
+    subscription_id: Mapped[int | None] = mapped_column(
+        ForeignKey("subscriptions.id")
+    )
+    payment_method: Mapped[str | None] = mapped_column(String(24))
+    failure_reason: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
     amount_cents: Mapped[int] = mapped_column(Integer, default=0)
-    currency: Mapped[str] = mapped_column(String(8), default="USD")
+    currency: Mapped[str] = mapped_column(String(8), default="PHP")
     access_days: Mapped[int] = mapped_column(Integer, default=30)
     payment_reference: Mapped[str | None] = mapped_column(String(120))
     created_at: Mapped[datetime] = mapped_column(
@@ -205,6 +237,7 @@ class AuditEvent(Base):
     action: Mapped[str] = mapped_column(String(60), index=True)
     details: Mapped[dict] = mapped_column(JSON, default=dict)
     ip: Mapped[str | None] = mapped_column(String(64))
+    request_id: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, index=True
     )

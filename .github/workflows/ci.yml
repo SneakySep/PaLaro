@@ -53,6 +53,15 @@ jobs:
           DATABASE_URL: postgresql+psycopg://palaro:palaro_dev@localhost:5432/palaro
         run: pytest tests/ -v --tb=short
 
+      - name: Check migrations against Postgres
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+psycopg://palaro:palaro_dev@localhost:5432/palaro
+        run: |
+          alembic upgrade head
+          alembic downgrade -1
+          alembic upgrade head
+
   frontend:
     name: Frontend (lint + typecheck + build)
     runs-on: ubuntu-latest
@@ -63,7 +72,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 

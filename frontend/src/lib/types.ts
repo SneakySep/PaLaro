@@ -230,9 +230,12 @@ export type PlanKey = "starter" | "pro" | "elite" | string;
 export type AccountStatus =
   | "active"
   | "pending"
+  | "pending_verification"
   | "scheduled"
   | "expired"
-  | "suspended";
+  | "inactive"
+  | "suspended"
+  | "deleted";
 
 export interface PlanFeatures {
   game_predictions: boolean;
@@ -276,6 +279,10 @@ export interface Account {
   must_change_password: boolean;
   two_factor_enabled: boolean;
   two_factor_required: boolean;
+  email_verified: boolean;
+  timezone: string;
+  locale: string;
+  referral_code: string | null;
 }
 
 export interface TwoFactorChallenge {
@@ -365,18 +372,187 @@ export interface AdminSettings {
 
 export interface BillingCatalog {
   enabled: boolean;
+  provider: string;
+  methods: string[];
+  currency: string;
   access_days: number;
   current_plan_key: PlanKey | null;
+  subscription: BillingSubscription | null;
   plans: Plan[];
+}
+
+export interface BillingSubscription {
+  id: number;
+  provider: string;
+  status: string;
+  plan_id: number | null;
+  current_period_start: string | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+  canceled_at: string | null;
+}
+
+export interface BillingInvoice {
+  id: number;
+  number: string | null;
+  status: string;
+  currency: string;
+  subtotal_cents: number;
+  tax_cents: number;
+  total_cents: number;
+  amount_paid_cents: number;
+  amount_refunded_cents: number;
+  period_start: string | null;
+  period_end: string | null;
+  paid_at: string | null;
+  hosted_url: string | null;
+  pdf_url: string | null;
+  created_at: string;
+}
+
+export interface BillingPayment {
+  id: number;
+  provider: string;
+  method: string | null;
+  status: string;
+  currency: string;
+  amount_cents: number;
+  refunded_cents: number;
+  paid_at: string | null;
+}
+
+export interface BillingHistory {
+  invoices: BillingInvoice[];
+  payments: BillingPayment[];
 }
 
 export interface BillingCheckout {
   checkout_url: string;
   session_id: string;
+  provider: string;
+  mode: "payment" | "subscription";
   plan_key: PlanKey;
   amount_cents: number;
   currency: string;
   access_days: number;
+}
+
+/* ---------- Public marketing ---------- */
+
+export interface PublicConfig {
+  app_name: string;
+  support_email: string;
+  signup_enabled: boolean;
+  signup_requires_access_code: boolean;
+  turnstile_site_key: string | null;
+  minimum_age: number;
+  terms_version: string;
+  privacy_version: string;
+  billing: {
+    enabled: boolean;
+    provider: string;
+    methods: string[];
+    currency: string;
+    access_days: number;
+    tax_inclusive: boolean;
+  };
+}
+
+export interface PublicPreviewGame {
+  game_id: string;
+  game_date: string;
+  home_team: string;
+  away_team: string;
+  home_win_prob: number;
+  model_version: string;
+}
+
+export interface PublicPreview {
+  date: string;
+  games: PublicPreviewGame[];
+  preview: true;
+}
+
+export interface PublicModel {
+  version: string;
+  accuracy: number | null;
+  log_loss: number | null;
+  roc_auc: number | null;
+  n_features: number;
+  note: string;
+}
+
+export interface AdminRevenue {
+  currency: string;
+  mrr_cents: number;
+  active_subscriptions: number;
+  past_due_subscriptions: number;
+  gross_30d_cents: number;
+  refunded_30d_cents: number;
+  net_30d_cents: number;
+  payments_30d: number;
+  refunds_30d: number;
+  recent_payments: Array<{
+    id: number;
+    email: string | null;
+    provider: string;
+    method: string | null;
+    status: string;
+    currency: string;
+    amount_cents: number;
+    refunded_cents: number;
+    paid_at: string | null;
+  }>;
+}
+
+export interface AdminWebhookEvent {
+  id: number;
+  provider: string;
+  event_id: string;
+  event_type: string;
+  status: string;
+  attempts: number;
+  last_error: string;
+  received_at: string | null;
+  processed_at: string | null;
+}
+
+export interface AdminWaitlistEntry {
+  id: number;
+  email: string;
+  name: string;
+  source: string;
+  note: string;
+  created_at: string | null;
+}
+
+export interface AdminSubscriptionRow {
+  id: number;
+  email: string | null;
+  provider: string;
+  status: string;
+  plan_id: number | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+  created_at: string | null;
+}
+
+export interface AdminInvoiceRow {
+  id: number;
+  number: string | null;
+  email: string | null;
+  provider: string;
+  status: string;
+  currency: string;
+  total_cents: number;
+  amount_refunded_cents: number;
+  paid_at: string | null;
+  created_at: string | null;
+}
+
+export interface AdminFunnel {
+  days: number;
+  events: Record<string, number>;
 }
 
 export interface AuditEvent {

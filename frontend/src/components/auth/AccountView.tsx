@@ -1,6 +1,6 @@
-"use client";
+﻿"use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -8,19 +8,19 @@ import { QRCodeSVG } from "qrcode.react";
 import {
   ApiError,
   changePassword,
+  createRecoveryCodes,
   disableTwoFactor,
   enableTwoFactor,
   getAccountSessions,
-  getBillingCatalog,
   revokeAccountSession,
   setupTwoFactor,
-  startBillingCheckout,
 } from "@/lib/api";
 import type { TwoFactorSetup } from "@/lib/types";
 import { useAuth } from "./AuthProvider";
+import { BillingPanel } from "./BillingPanel";
+import { AccountDataPanel } from "./AccountDataPanel";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { StatusPill } from "@/components/ui/StatusPill";
-import { PlanBadge } from "@/components/ui/PlanBadge";
 
 function formatDate(value: string | null): string {
   if (!value) return "—";
@@ -31,17 +31,6 @@ function formatDate(value: string | null): string {
     month: "short",
     day: "numeric",
   });
-}
-
-function formatMoney(cents: number, currency: string): string {
-  try {
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency,
-    }).format(cents / 100);
-  } catch {
-    return `${(cents / 100).toFixed(2)} ${currency}`;
-  }
 }
 
 function FeatureRow({
@@ -91,16 +80,13 @@ export function AccountView({
   const [secretCopied, setSecretCopied] = useState(false);
   const [disablePassword, setDisablePassword] = useState("");
   const [disableCode, setDisableCode] = useState("");
-  const [billingError, setBillingError] = useState<string | null>(null);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [recoveryCopied, setRecoveryCopied] = useState(false);
 
   const sessionsQuery = useQuery({
     queryKey: ["account", "sessions"],
     queryFn: getAccountSessions,
-    enabled: Boolean(user),
-  });
-  const billingQuery = useQuery({
-    queryKey: ["billing", "catalog"],
-    queryFn: getBillingCatalog,
     enabled: Boolean(user),
   });
 
@@ -196,35 +182,28 @@ export function AccountView({
     },
   });
 
-  const checkoutMutation = useMutation({
-    mutationFn: (planKey: string) => startBillingCheckout(planKey),
-    onSuccess: (response) => {
-      setBillingError(null);
-      window.location.assign(response.checkout_url);
+  const recoveryMutation = useMutation({
+    mutationFn: createRecoveryCodes,
+    onSuccess: (data) => {
+      setRecoveryCodes(data.codes);
+      setRecoveryError(null);
+      setRecoveryCopied(false);
+      setTwoFactorMessage(
+        "New recovery codes generated. Previously issued codes no longer work."
+      );
     },
     onError: (error) => {
-      setBillingError(
+      setRecoveryError(
         error instanceof ApiError
           ? error.message
-          : "Could not start checkout. Try again."
+          : "Could not generate recovery codes."
       );
     },
   });
 
-  useEffect(() => {
-    if (checkoutResult !== "success") return;
-    void refresh();
-    void queryClient.invalidateQueries({
-      queryKey: ["billing", "catalog"],
-    });
-  }, [checkoutResult, queryClient, refresh]);
-
   if (!user) return null;
 
   const features = user.plan.features;
-  const billing = billingQuery.data;
-  const accessDays = billing?.access_days ?? 30;
-  const canCheckout = Boolean(billing?.enabled && billing.plans.length > 0);
 
   const submitPassword = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -256,219 +235,96 @@ export function AccountView({
         />
 
         <div className="mt-7 grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:items-start">
-          <section className="panel min-w-0 overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <p className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-muted">
-                    Current plan
-                  </p>
-                  <PlanBadge planKey={user.plan.key} name={user.plan.name} />
-                </div>
-                <h2 className="font-display mt-1.5 text-[28px] font-extrabold leading-none tracking-[-0.01em] text-ink">
-                  {user.plan.name}
+          <div className="flex min-w-0 flex-col gap-5">
+            <section className="panel min-w-0 overflow-hidden">
+              <BillingPanel checkoutResult={checkoutResult} />
+            </section>
+
+            {user.plan.key ? (
+              <section className="panel p-5">
+                <h2 className="font-display text-[19px] font-extrabold tracking-[-0.01em] text-ink">
+                  What this plan includes
                 </h2>
-              </div>
-              <div className="text-right">
-                <p className="stat-value text-[24px] text-ink">
-                  {formatMoney(user.plan.price_cents, user.plan.currency)}
-                </p>
-                <p className="mt-1 text-[9.5px] text-muted">
-                  per access period
-                </p>
-              </div>
-            </div>
-
-            <div className="grid gap-px bg-line sm:grid-cols-3">
-              {[
-                ["Access starts", formatDate(user.access_starts_at)],
-                ["Access ends", formatDate(user.access_expires_at)],
-                [
-                  "Days left",
-                  user.days_remaining == null
-                    ? "No expiry"
-                    : String(user.days_remaining),
-                ],
-              ].map(([label, value]) => (
-                <div key={label} className="bg-surface px-4 py-3">
-                  <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
-                    {label}
-                  </p>
-                  <p className="mt-1.5 text-[12px] font-semibold text-ink">
-                    {value}
-                  </p>
+                <div className="mt-2">
+                  <FeatureRow
+                    label="Game predictions"
+                    included={features.game_predictions}
+                  />
+                  <FeatureRow
+                    label="Player props"
+                    included={features.props}
+                    detail={
+                      features.prop_games == null
+                        ? "Full slate"
+                        : `${features.prop_games} game per day`
+                    }
+                  />
+                  <FeatureRow
+                    label="Alternate prop lines"
+                    included={features.alternate_lines}
+                  />
+                  <FeatureRow
+                    label="Parlay calculator"
+                    included={features.parlay}
+                    detail={
+                      features.parlay
+                        ? `Up to ${features.parlay_max_legs} legs`
+                        : "Not included"
+                    }
+                  />
+                  <FeatureRow
+                    label="History"
+                    included={features.archive === "full"}
+                    detail={
+                      features.archive === "full"
+                        ? "Full archive"
+                        : "Recent seasons"
+                    }
+                  />
+                  <FeatureRow
+                    label="CSV export"
+                    included={Boolean(features.export)}
+                    detail={
+                      typeof features.export === "string"
+                        ? features.export === "history"
+                          ? "Full history"
+                          : "Slate only"
+                        : undefined
+                    }
+                  />
+                  <FeatureRow
+                    label="Concurrent sessions"
+                    included
+                    detail={String(features.max_sessions)}
+                  />
                 </div>
-              ))}
-            </div>
-
-            <div className="px-5 py-4">
-              <h3 className="font-display text-[16px] font-extrabold tracking-[-0.01em] text-ink">
-                What this plan includes
-              </h3>
-              <div className="mt-2">
-                <FeatureRow
-                  label="Game predictions"
-                  included={features.game_predictions}
-                />
-                <FeatureRow
-                  label="Player props"
-                  included={features.props}
-                  detail={
-                    features.prop_games == null
-                      ? "Full slate"
-                      : `${features.prop_games} game per day`
-                  }
-                />
-                <FeatureRow
-                  label="Alternate prop lines"
-                  included={features.alternate_lines}
-                />
-                <FeatureRow
-                  label="Parlay calculator"
-                  included={features.parlay}
-                  detail={
-                    features.parlay
-                      ? `Up to ${features.parlay_max_legs} legs`
-                      : "Not included"
-                  }
-                />
-                <FeatureRow
-                  label="History"
-                  included={features.archive === "full"}
-                  detail={
-                    features.archive === "full"
-                      ? "Full archive"
-                      : "Recent seasons"
-                  }
-                />
-                <FeatureRow
-                  label="CSV export"
-                  included={Boolean(features.export)}
-                  detail={
-                    typeof features.export === "string"
-                      ? features.export === "history"
-                        ? "Full history"
-                        : "Slate only"
-                      : undefined
-                  }
-                />
-                <FeatureRow
-                  label="Concurrent sessions"
-                  included
-                  detail={String(features.max_sessions)}
-                />
-              </div>
-              {billingQuery.isLoading ? (
-                <div className="mt-3 skeleton h-12 w-full rounded-[10px]" />
-              ) : canCheckout && billing ? (
-                <div className="mt-4 border-t border-line pt-4">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h3 className="font-display text-[16px] font-extrabold tracking-[-0.01em] text-ink">
-                      Renew or upgrade
-                    </h3>
-                    <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-muted">
-                      One-time · {accessDays} days
-                    </span>
-                  </div>
-
-                  {checkoutResult === "success" && (
-                    <div className="mt-3 rounded-lg border border-positive/25 bg-positive-soft px-2.5 py-2 text-[10.5px] leading-4 text-positive">
-                      Payment received. Your access updates automatically after
-                      Stripe confirms it.{" "}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void refresh();
-                          void billingQuery.refetch();
-                        }}
-                        className="font-semibold underline underline-offset-2"
-                      >
-                        Refresh access
-                      </button>
-                      .
-                    </div>
-                  )}
-                  {checkoutResult === "cancelled" && (
-                    <div className="mt-3 rounded-lg border border-line bg-surface-muted/40 px-2.5 py-2 text-[10.5px] leading-4 text-muted">
-                      Checkout was cancelled. Nothing was charged.
-                    </div>
-                  )}
-                  {billingError && (
-                    <div
-                      role="alert"
-                      className="mt-3 rounded-lg border border-signal/25 bg-signal-soft px-2.5 py-2 text-[11px] leading-4 text-signal"
-                    >
-                      {billingError}
-                    </div>
-                  )}
-
-                  <ul className="mt-2 divide-y divide-line">
-                    {billing.plans.map((plan) => {
-                      const current = plan.key === user.plan.key;
-                      const pending =
-                        checkoutMutation.isPending &&
-                        checkoutMutation.variables === plan.key;
-                      return (
-                        <li
-                          key={plan.key}
-                          className="flex flex-wrap items-center justify-between gap-3 py-2.5"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <PlanBadge planKey={plan.key} name={plan.name} />
-                              {current && (
-                                <span className="rounded-full border border-line bg-surface-muted px-1.5 py-0.5 text-[8.5px] font-bold uppercase tracking-[0.08em] text-muted">
-                                  Current
-                                </span>
-                              )}
-                            </div>
-                            <p className="mt-1 text-[10px] leading-4 text-muted">
-                              {formatMoney(plan.price_cents, plan.currency)} ·{" "}
-                              {current
-                                ? "adds"
-                                : "switches tier and adds"}{" "}
-                              {accessDays} days
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setBillingError(null);
-                              checkoutMutation.mutate(plan.key);
-                            }}
-                            disabled={checkoutMutation.isPending}
-                            className={`btn shrink-0 ${
-                              current ? "btn-primary" : ""
-                            }`}
-                            aria-label={`${
-                              current ? "Renew" : "Upgrade to"
-                            } ${plan.name}`}
-                          >
-                            {pending
-                              ? "Opening…"
-                              : current
-                                ? "Add days"
-                                : "Upgrade"}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  <p className="mt-2 text-[9.5px] leading-4 text-muted">
-                    Secure checkout is handled by Stripe. Access starts or
-                    extends only after payment is confirmed; you can still
-                    contact the administrator for manual renewals.
-                  </p>
-                </div>
-              ) : (
-                <p className="mt-3 text-[10.5px] leading-5 text-muted">
-                  Need a different tier or more time? Contact the
-                  administrator; plan changes are applied to your account
-                  directly.
+                <p className="mt-3 text-[10px] leading-4 text-muted">
+                  Plan changes take effect after payment is confirmed. Upgrades
+                  apply immediately; unused time is not prorated.
                 </p>
-              )}
-            </div>
-          </section>
+              </section>
+            ) : (
+              <section className="panel p-5">
+                <p className="eyebrow">Plan features</p>
+                <h2 className="font-display mt-2 text-[19px] font-extrabold tracking-[-0.01em] text-ink">
+                  No plan selected
+                </h2>
+                <p className="mt-2 text-[11px] leading-5 text-muted">
+                  Every plan includes the full game board. Choose Starter, Pro,
+                  or Elite above to unlock predictions, player props, and the
+                  parlay lab.
+                </p>
+                <div className="mt-4">
+                  <Link
+                    href="/pricing"
+                    className="btn btn-primary min-h-9 text-[10.5px]"
+                  >
+                    Compare plans
+                  </Link>
+                </div>
+              </section>
+            )}
+          </div>
 
           <div className="flex min-w-0 flex-col gap-5">
             <section className="panel p-5">
@@ -767,6 +623,77 @@ export function AccountView({
                   </button>
                 </div>
               )}
+
+              {user.two_factor_enabled && (
+                <div className="mt-3 border-t border-line pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] font-semibold text-ink">
+                        Recovery codes
+                      </p>
+                      <p className="mt-0.5 text-[9.5px] leading-4 text-muted">
+                        Single-use codes for when you lose your authenticator.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRecoveryError(null);
+                        recoveryMutation.mutate();
+                      }}
+                      disabled={recoveryMutation.isPending}
+                      className="btn min-h-9 text-[10.5px]"
+                    >
+                      {recoveryMutation.isPending
+                        ? "Generating…"
+                        : recoveryCodes
+                          ? "Replace codes"
+                          : "Generate codes"}
+                    </button>
+                  </div>
+
+                  {recoveryError && (
+                    <p role="alert" className="mt-2 text-[10px] text-signal">
+                      {recoveryError}
+                    </p>
+                  )}
+
+                  {recoveryCodes && (
+                    <div className="mt-2 rounded-lg border border-line bg-surface-muted/25 p-3">
+                      <p className="text-[9.5px] leading-4 text-muted">
+                        Save these somewhere safe. Each code works once and the
+                        list is shown only this time.
+                      </p>
+                      <div className="mt-2 grid grid-cols-2 gap-1.5">
+                        {recoveryCodes.map((code) => (
+                          <code
+                            key={code}
+                            className="rounded-md border border-line bg-surface px-2 py-1.5 text-center font-mono text-[11px] tracking-[0.04em] text-ink"
+                          >
+                            {code}
+                          </code>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard
+                            .writeText(recoveryCodes.join("\n"))
+                            .then(() => setRecoveryCopied(true))
+                            .catch(() =>
+                              setRecoveryError(
+                                "Could not copy automatically. Select the codes and copy them manually."
+                              )
+                            );
+                        }}
+                        className="btn mt-2 min-h-9 w-full text-[10.5px]"
+                      >
+                        {recoveryCopied ? "Copied" : "Copy all codes"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
 
             <section className="panel p-5">
@@ -823,6 +750,8 @@ export function AccountView({
                 </ul>
               )}
             </section>
+
+            <AccountDataPanel />
 
             <div className="flex flex-wrap gap-2">
               {user.role === "admin" && (

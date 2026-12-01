@@ -10,7 +10,12 @@ from app.core.config import settings
 from app.db.session import get_db
 from app.models.auth import User, UserSession
 from app.models.game import Game
-from app.services.auth import AuthError, ensure_active, get_session
+from app.services.auth import (
+    AuthError,
+    ensure_active,
+    ensure_authenticated,
+    get_session,
+)
 from app.services.plans import plan_features
 
 
@@ -40,9 +45,33 @@ def get_current_session(
 def get_current_user(
     session: UserSession = Depends(get_current_session),
 ) -> User:
+    """Require a signed-in account with an active access window.
+
+    Administrators are exempt from the paywall so an operator can manage the
+    service even without a personal subscription.
+    """
     user = session.user
     try:
-        ensure_active(user)
+        if user.role == "admin":
+            ensure_authenticated(user)
+        else:
+            ensure_active(user)
+    except AuthError as exc:
+        raise _http_error(exc) from exc
+    return user
+
+
+def get_authenticated_user(
+    session: UserSession = Depends(get_current_session),
+) -> User:
+    """Require a session, but allow expired or not-yet-subscribed accounts.
+
+    Account, billing, export, and deletion routes use this so a customer can
+    renew or close their account even when predictions are locked.
+    """
+    user = session.user
+    try:
+        ensure_authenticated(user)
     except AuthError as exc:
         raise _http_error(exc) from exc
     return user

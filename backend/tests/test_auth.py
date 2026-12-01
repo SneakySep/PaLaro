@@ -19,6 +19,7 @@ from app.core.totp import code_at, new_secret
 from app.db.session import get_db
 from app.main import create_app
 from app.models import Invite, Plan, User, UserSession
+from app.services import rate_limit
 from app.services.plans import ensure_default_plans
 
 PASSWORD = "correct horse battery"
@@ -45,7 +46,7 @@ def _user(
     email: str,
     *,
     password: str | None = PASSWORD,
-    plan_key: str = "elite",
+    plan_key: str | None = "elite",
     role: str = "user",
     status: str = "active",
     expires_in: timedelta | None = timedelta(days=30),
@@ -58,7 +59,7 @@ def _user(
         password_hash=hash_password(password) if password else None,
         role=role,
         status=status,
-        plan_id=_plan(db, plan_key).id,
+        plan_id=_plan(db, plan_key).id if plan_key else None,
         access_starts_at=now + starts_in if starts_in else now,
         access_expires_at=now + expires_in if expires_in else None,
     )
@@ -109,6 +110,20 @@ def test_login_rejects_bad_password_and_unknown_email(client, db_session) -> Non
     unknown = _login(client, "nobody@example.com", PASSWORD)
     assert unknown.status_code == 401
     assert unknown.json()["detail"]["code"] == "invalid_credentials"
+
+
+def test_login_is_rate_limited_per_client(
+    client, db_session, monkeypatch
+) -> None:
+    monkeypatch.setattr(settings, "rate_limit_login_per_minute", 2)
+    monkeypatch.setattr(rate_limit.time, "monotonic", lambda: 1_000_000.0)
+    _user(db_session, "user@example.com")
+
+    assert _login(client, "user@example.com").status_code == 200
+    assert _login(client, "user@example.com").status_code == 200
+    blocked = _login(client, "user@example.com")
+    assert blocked.status_code == 429
+    assert blocked.json()["detail"]["code"] == "rate_limited"
 
 
 def _login_with_two_factor(
@@ -228,7 +243,23 @@ def test_two_factor_setup_requires_csrf(client, db_session) -> None:
     assert response.json()["detail"]["code"] == "csrf_failed"
 
 
-def test_expired_access_is_rejected_on_login_and_every_request(
+def test_admin_without_a_plan_can_still_manage_the_service(
+    client, db_session
+) -> None:
+    _user(
+        db_session,
+        "admin@example.com",
+        role="admin",
+        plan_key=None,
+        expires_in=None,
+    )
+
+    assert _login(client, "admin@example.com").status_code == 200
+    assert client.get("/api/v1/admin/users").status_code == 200
+    assert client.get("/api/v1/games").status_code == 200
+
+
+def test_expired_access_can_sign_in_to_renew_but_not_read_data(
     client, db_session
 ) -> None:
     user = _user(db_session, "user@example.com")
@@ -241,7 +272,35 @@ def test_expired_access_is_rejected_on_login_and_every_request(
     assert response.status_code == 403
     assert response.json()["detail"]["code"] == "access_expired"
 
-    assert _login(client, "user@example.com").status_code == 403
+    # An expired customer must still be able to reach billing and account
+    # screens, so login and /auth/me stay available.
+    assert _login(client, "user@example.com").status_code == 200
+    me = client.get("/api/v1/auth/me")
+    assert me.status_code == 200
+    assert me.json()["user"]["status"] == "expired"
+
+
+def test_expired_access_with_two_factor_can_sign_in_to_renew(
+    client, db_session
+) -> None:
+    secret = new_secret()
+    user = _user(db_session, "user@example.com")
+    user.totp_secret = secret
+    user.totp_enabled_at = datetime.now(UTC)
+    user.access_expires_at = datetime.now(UTC) - timedelta(minutes=1)
+    db_session.commit()
+
+    verified = _login_with_two_factor(client, "user@example.com", secret)
+    assert verified.status_code == 200
+    assert verified.json()["user"]["status"] == "expired"
+
+    me = client.get("/api/v1/auth/me")
+    assert me.status_code == 200
+    assert me.json()["user"]["status"] == "expired"
+
+    games = client.get("/api/v1/games")
+    assert games.status_code == 403
+    assert games.json()["detail"]["code"] == "access_expired"
 
 
 def test_suspended_access_is_rejected(client, db_session) -> None:
@@ -257,10 +316,13 @@ def test_suspended_access_is_rejected(client, db_session) -> None:
     assert _login(client, "user@example.com").status_code == 403
 
 
-def test_scheduled_access_cannot_be_used_early(client, db_session) -> None:
+def test_scheduled_access_can_sign_in_but_cannot_read_data(
+    client, db_session
+) -> None:
     _user(db_session, "user@example.com", starts_in=timedelta(days=2))
 
-    response = _login(client, "user@example.com")
+    assert _login(client, "user@example.com").status_code == 200
+    response = client.get("/api/v1/games")
     assert response.status_code == 403
     assert response.json()["detail"]["code"] == "access_not_started"
 

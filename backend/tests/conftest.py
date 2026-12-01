@@ -10,6 +10,7 @@ from sqlalchemy.pool import StaticPool
 from app.api.deps import get_current_user
 from app.core.config import settings
 from app.db.base import Base
+from app.services import rate_limit
 from app.services.plans import DEFAULT_PLANS
 
 _ELITE = next(plan for plan in DEFAULT_PLANS if plan["key"] == "elite")
@@ -21,8 +22,8 @@ def make_test_user(role: str = "admin") -> SimpleNamespace:
         key="elite",
         name="Elite",
         rank=3,
-        price_cents=7900,
-        currency="USD",
+        price_cents=199900,
+        currency="PHP",
         features=dict(_ELITE["features"]),
     )
     return SimpleNamespace(
@@ -42,6 +43,14 @@ def install_test_auth(app, role: str = "admin") -> None:
     """Bypass the session dependency for pre-auth feature tests."""
     user = make_test_user(role)
     app.dependency_overrides[get_current_user] = lambda: user
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    """Keep fixed-window counters from leaking between tests."""
+    rate_limit.reset()
+    yield
+    rate_limit.reset()
 
 
 @pytest.fixture(autouse=True)
