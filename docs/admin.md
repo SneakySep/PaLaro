@@ -38,7 +38,9 @@ Administrator routes require TOTP. On the first sign-in, open **Account**, click
 **Set up two-factor**, add the secret (or `otpauth://` URI) to Google
 Authenticator, 1Password, Authy, or any standard TOTP app, and confirm a code.
 The admin workspace unlocks immediately; subsequent sign-ins ask for the code
-after the password. Store the recovery codes offline.
+after the password. Store the recovery codes offline. TOTP secrets are encrypted
+at rest with `FIELD_ENCRYPTION_KEY`; back that value up with the database, because
+changing it invalidates every enrolled secret.
 
 TOTP cannot be disabled while `ADMIN_REQUIRE_2FA=true`. If the authenticator is
 lost, use the break-glass command from a trusted shell:

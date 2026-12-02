@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { LegalEntity } from "@/components/marketing/LegalEntity";
 import { SupportLink } from "@/components/marketing/SupportLink";
 
 export const metadata: Metadata = {
@@ -31,6 +32,7 @@ export default function TermsPage() {
         details are provided on official receipts and at checkout where
         required by Philippine law.
       </p>
+      <LegalEntity />
 
       <h2>2. Eligibility</h2>
       <ul>

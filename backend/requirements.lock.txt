@@ -3,10 +3,12 @@ annotated-doc==0.0.5
 annotated-types==0.8.0
 anyio==4.15.1
 certifi==2026.10.23
+cffi==2.1.1
 charset-normalizer==3.5.2
 click==8.5.0
 cloudpickle==3.1.2
 colorama==0.4.6
+cryptography==51.0.0
 fastapi==0.162.0
 h11==0.16.0
 httpcore==1.0.9
@@ -31,6 +33,7 @@ psycopg-binary==3.3.6
 pydantic==2.14.2
 pydantic-settings==2.16.2
 pydantic_core==2.50.2
+pycparser==3.12
 Pygments==2.21.0
 pytest==9.2.0
 python-dateutil==3.0.0

@@ -295,3 +295,28 @@ def test_password_reset_is_generic_and_changes_the_password(
         json={"token": token, "password": "another password entirely"},
     )
     assert replay.status_code == 400
+
+
+def test_public_config_exposes_only_verified_legal_identity(
+    client, monkeypatch
+) -> None:
+    body = client.get("/api/v1/public/config").json()
+    assert body["legal"] == {
+        "business_name": "",
+        "address": "",
+        "registration_number": "",
+        "tin": "",
+    }
+
+    monkeypatch.setattr(settings, "legal_business_name", "PaLaro Analytics OPC")
+    monkeypatch.setattr(settings, "legal_business_address", "Makati City")
+    monkeypatch.setattr(settings, "legal_business_registration", "OPC-123456")
+    monkeypatch.setattr(settings, "legal_business_tin", "000-000-000-000")
+
+    body = client.get("/api/v1/public/config").json()
+    assert body["legal"] == {
+        "business_name": "PaLaro Analytics OPC",
+        "address": "Makati City",
+        "registration_number": "OPC-123456",
+        "tin": "000-000-000-000",
+    }

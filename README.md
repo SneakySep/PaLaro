@@ -76,7 +76,7 @@ one-time e-wallet passes, and a 30-day access period on every plan.
 | API | FastAPI + Uvicorn |
 | Frontend | Next.js 16 (App Router), React 19, Tailwind CSS 4, Framer Motion, TanStack Query |
 | Database | PostgreSQL 16 (Docker) |
-| Auth | Opaque database sessions + HttpOnly cookies, scrypt password hashing, CSRF double-submit, TOTP admin 2FA |
+| Auth | Opaque database sessions + HttpOnly cookies, scrypt password hashing, CSRF double-submit, TOTP admin 2FA with encrypted secrets |
 | Billing | Stripe subscriptions + PayMongo e-wallet passes, signed webhooks |
 | Email | Provider-agnostic SMTP (Resend, Postmark, SES, …) |
 | Deployment | Docker Compose, Caddy TLS, host cron |
@@ -148,7 +148,8 @@ The production stack runs on a single Linux VPS with Docker Compose, Caddy for
 TLS, and host cron for the daily odds snapshot. Postgres and the app containers
 stay on a private network; only ports 80/443 are published. SMTP, Turnstile,
 Stripe, PayMongo, and 2FA are configured through
-`deploy/env.production.example`.
+`deploy/env.production.example`. Set `FIELD_ENCRYPTION_KEY` to a long random
+value before enabling secure cookies; the API refuses to start without it.
 
 ```bash
 cp deploy/env.production.example .env.production
@@ -236,8 +237,9 @@ payments with inline refunds, subscription filters, invoice history, webhook
 replay, waitlist entries, and the signup funnel.
 
 Administrator routes require TOTP two-factor authentication. On first sign-in,
-open **Account**, set up an authenticator app, then return to **Admin**. The
-break-glass command for a lost authenticator is
+open **Account**, set up an authenticator app, then return to **Admin**. TOTP
+secrets are encrypted at rest with `FIELD_ENCRYPTION_KEY`; back that value up
+with the database. The break-glass command for a lost authenticator is
 `python -m scripts.reset_admin_2fa --email admin@example.com`; it clears TOTP
 and revokes sessions.
 

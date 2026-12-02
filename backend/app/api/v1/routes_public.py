@@ -65,6 +65,12 @@ def public_config() -> dict:
         "minimum_age": settings.minimum_age,
         "terms_version": settings.terms_version,
         "privacy_version": settings.privacy_version,
+        "legal": {
+            "business_name": settings.legal_business_name,
+            "address": settings.legal_business_address,
+            "registration_number": settings.legal_business_registration,
+            "tin": settings.legal_business_tin,
+        },
         "billing": {
             "enabled": billing_enabled(),
             "provider": active_provider(),

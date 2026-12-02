@@ -7,6 +7,9 @@ item or write down why it does not apply.
 
 - [ ] Terms, Privacy, and Refund pages reviewed by Philippine counsel.
 - [ ] Business name, registered address, TIN, and receipt wording confirmed.
+- [ ] `LEGAL_BUSINESS_NAME`, `LEGAL_BUSINESS_ADDRESS`,
+      `LEGAL_BUSINESS_REGISTRATION`, and `LEGAL_BUSINESS_TIN` match the
+      registration documents (or are intentionally left empty).
 - [ ] `SUPPORT_EMAIL` is a monitored mailbox, not a placeholder.
 - [ ] `TERMS_VERSION` and `PRIVACY_VERSION` match the published documents.
 - [ ] Tax treatment confirmed with an accountant; `BILLING_TAX_INCLUSIVE` set
@@ -20,6 +23,8 @@ item or write down why it does not apply.
 - [ ] DNS `A`/`AAAA` records point at the VPS.
 - [ ] Ports 80/443 open; 3000, 5432, and 8000 closed externally.
 - [ ] `AUTH_COOKIE_SECURE=true`, `ADMIN_REQUIRE_2FA=true`, `ENABLE_DOCS=false`.
+- [ ] `FIELD_ENCRYPTION_KEY` is set, stored with the database backup, and
+      `scripts/encrypt_totp_secrets` has converted legacy rows.
 - [ ] `.env.production` permissions are `600` and excluded from git.
 - [ ] TLS certificate issued; HTTP redirects to HTTPS.
 - [ ] `/health/live` and `/health/ready` return 200 through Caddy.
@@ -52,8 +57,10 @@ item or write down why it does not apply.
 - [ ] `GET /api/v1/admin/settings` reports the expected provider and currency.
 - [ ] Plan prices are ₱299 / ₱799 / ₱1,999 for 30 days.
 - [ ] Stripe webhook endpoint verified with a real test event.
+- [ ] `python -m scripts.check_billing_sandbox` passes with test keys.
 - [ ] Stripe subscription created, renewed, cancelled, and resumed in test mode.
 - [ ] PayMongo GCash/Maya/QR Ph sandbox payment completes and grants access.
+- [ ] `users.totp_secret` starts with `enc:v2:` after enrolling a test admin.
 - [ ] Webhook replay is idempotent; a duplicate event does not double-grant.
 - [ ] Failed payment leaves access unchanged and shows `past_due`.
 - [ ] Refund issued from Admin → Revenue updates the payment and invoice.

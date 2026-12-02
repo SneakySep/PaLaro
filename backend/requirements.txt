@@ -7,6 +7,7 @@ SQLAlchemy
 psycopg[binary]
 alembic
 httpx
+cryptography
 
 # --- ML / data ---
 numpy

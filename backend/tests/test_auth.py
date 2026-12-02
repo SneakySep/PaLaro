@@ -143,6 +143,47 @@ def _login_with_two_factor(
     )
 
 
+def test_two_factor_secret_is_encrypted_at_rest(
+    client, db_session, monkeypatch
+) -> None:
+    monkeypatch.setattr(
+        settings, "field_encryption_key", "endpoint-encryption-key"
+    )
+    user = _user(db_session, "admin@example.com", role="admin")
+    assert _login(client, "admin@example.com").status_code == 200
+
+    setup = client.post("/api/v1/auth/2fa/setup", headers=_csrf(client))
+    assert setup.status_code == 200
+    secret = setup.json()["secret"]
+
+    db_session.expire_all()
+    stored = db_session.get(User, user.id)
+    assert stored is not None
+    assert stored.totp_secret is not None
+    assert stored.totp_secret.startswith("enc:v2:")
+    assert secret not in stored.totp_secret
+
+    enabled = client.post(
+        "/api/v1/auth/2fa/enable",
+        json={"code": code_at(secret)},
+        headers=_csrf(client),
+    )
+    assert enabled.status_code == 200
+
+    client.post("/api/v1/auth/logout", headers=_csrf(client))
+    challenge = _login(client, "admin@example.com")
+    assert challenge.json()["two_factor_required"] is True
+
+    verified = client.post(
+        "/api/v1/auth/2fa/verify",
+        json={
+            "challenge_token": challenge.json()["challenge_token"],
+            "code": code_at(secret),
+        },
+    )
+    assert verified.status_code == 200
+
+
 def test_two_factor_login_challenge_flow(client, db_session) -> None:
     secret = new_secret()
     user = _user(db_session, "user@example.com")

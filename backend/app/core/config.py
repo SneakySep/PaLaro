@@ -1,6 +1,13 @@
 from functools import lru_cache
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_PLACEHOLDER_ENCRYPTION_KEYS = {
+    "change-me",
+    "changeme",
+    "replace-with-a-long-random-value",
+}
 
 
 class Settings(BaseSettings):
@@ -35,6 +42,10 @@ class Settings(BaseSettings):
     admin_require_2fa: bool = True
     auth_two_factor_challenge_minutes: int = 10
     auth_two_factor_max_attempts: int = 5
+    # Reversible encryption for TOTP secrets at rest. Generate a value with
+    # ``python -c "import secrets; print(secrets.token_urlsafe(48))"``.
+    # Required whenever AUTH_COOKIE_SECURE is on; empty keeps local dev plain.
+    field_encryption_key: str = ""
 
     # Email delivery. Works with any SMTP provider (Resend, Postmark, SES...).
     # Leave smtp_host empty to keep the copyable-link invite flow only.
@@ -61,6 +72,13 @@ class Settings(BaseSettings):
     terms_version: str = "2026-11-01"
     privacy_version: str = "2026-11-01"
     minimum_age: int = 18
+    # Business identity shown on the legal pages once registration is complete.
+    # Leave empty until the details are verified; the pages then keep their
+    # generic "details on receipts" wording.
+    legal_business_name: str = ""
+    legal_business_address: str = ""
+    legal_business_registration: str = ""
+    legal_business_tin: str = ""
 
     # ---- Self-serve signup ----
     # Off by default, so an unconfigured deployment stays invite-only.
@@ -139,6 +157,32 @@ class Settings(BaseSettings):
     # the free 500-credit plan supports about 100 event requests per month.
     odds_sync_max_events: int = 1
     odds_sync_min_credits: int = 50
+
+    @model_validator(mode="after")
+    def _require_production_encryption_key(self) -> "Settings":
+        """Fail fast instead of silently storing TOTP secrets in plaintext.
+
+        Secure cookies are the reliable signal that this is a real HTTPS
+        deployment. Local development leaves ``auth_cookie_secure`` false and
+        keeps the plaintext fallback for convenience.
+        """
+        if self.auth_cookie_secure and not self.field_encryption_key.strip():
+            raise ValueError(
+                "FIELD_ENCRYPTION_KEY is required when AUTH_COOKIE_SECURE=true. "
+                "Generate one with: python -c \"import secrets; "
+                'print(secrets.token_urlsafe(48))"'
+            )
+        if self.auth_cookie_secure:
+            key = self.field_encryption_key.strip()
+            if (
+                len(key) < 32
+                or key.lower() in _PLACEHOLDER_ENCRYPTION_KEYS
+            ):
+                raise ValueError(
+                    "FIELD_ENCRYPTION_KEY must be at least 32 characters and "
+                    "must not be the example placeholder."
+                )
+        return self
 
 
 @lru_cache

@@ -15,6 +15,11 @@ from app.api.deps import (
     require_csrf,
 )
 from app.core.config import settings
+from app.core.crypto import (
+    SecretCryptoError,
+    decrypt_secret,
+    encrypt_secret,
+)
 from app.core.security import (
     PasswordPolicyError,
     ensure_utc,
@@ -53,6 +58,23 @@ from app.services.auth import (
 from app.services.captcha import verify_turnstile
 from app.services.mail import password_reset_link, queue_email, verification_link
 from app.services.rate_limit import enforce as enforce_rate_limit
+
+
+def _verify_stored_totp(stored_secret: str, code: str) -> bool:
+    """Verify a code against a secret that may be encrypted at rest."""
+    try:
+        return verify_code(decrypt_secret(stored_secret), code)
+    except SecretCryptoError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "two_factor_unavailable",
+                "message": (
+                    "Two-factor authentication is temporarily unavailable. "
+                    "Contact support."
+                ),
+            },
+        ) from exc
 
 
 class LoginRequest(BaseModel):
@@ -347,7 +369,7 @@ def verify_two_factor(
                 "message": "Too many incorrect codes. Sign in again.",
             },
         )
-    if not verify_code(user.totp_secret, payload.code):
+    if not _verify_stored_totp(user.totp_secret, payload.code):
         session.two_factor_attempts = (session.two_factor_attempts or 0) + 1
         if session.two_factor_attempts >= settings.auth_two_factor_max_attempts:
             session.revoked_at = now
@@ -1088,7 +1110,7 @@ def setup_two_factor(
             },
         )
     secret = new_secret()
-    user.totp_secret = secret
+    user.totp_secret = encrypt_secret(secret)
     record_audit(
         db,
         actor_user_id=user.id,
@@ -1128,7 +1150,7 @@ def enable_two_factor(
                 "message": "Start two-factor setup first.",
             },
         )
-    if not verify_code(user.totp_secret, payload.code):
+    if not _verify_stored_totp(user.totp_secret, payload.code):
         raise HTTPException(
             status_code=400,
             detail={
@@ -1186,7 +1208,7 @@ def disable_two_factor(
                 "message": "The current password is incorrect.",
             },
         )
-    if not verify_code(user.totp_secret, payload.code):
+    if not _verify_stored_totp(user.totp_secret, payload.code):
         raise HTTPException(
             status_code=400,
             detail={

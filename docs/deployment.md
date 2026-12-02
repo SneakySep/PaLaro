@@ -92,12 +92,46 @@ Create a Cloudflare Turnstile widget for the production hostname and set both
 resend-verification, and forgot-password require a valid token. The widget is
 optional in development; leave both empty to disable the check.
 
+### Encryption at rest
+
+TOTP secrets are encrypted before they reach `users.totp_secret`.
+`FIELD_ENCRYPTION_KEY` can be any long random string; the app derives a Fernet
+key from it. The API refuses to start with `AUTH_COOKIE_SECURE=true` when the
+setting is empty, so a production deploy cannot silently store secrets in
+plaintext.
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Put the value in `.env.production` and keep it with the other secrets. Back it
+up with the database: changing or losing the key makes existing 2FA secrets
+unreadable.
+
+On an existing deployment, convert secrets created before the key was set:
+
+```bash
+docker compose --env-file .env.production -f docker-compose.prod.yml \
+  exec api python -m scripts.encrypt_totp_secrets
+```
+
+New enrollments are encrypted automatically and the script is idempotent. If a
+key is lost, administrators can recover with `scripts.reset_admin_2fa`; regular
+users must use a recovery code or contact support.
+
 ### Legal pages
 
 The app ships Terms, Privacy, and Refund pages at `/legal/*`. Review them with
 Philippine counsel before launch, then set `TERMS_VERSION` and
 `PRIVACY_VERSION` to the versions you actually published. Signup stores the
 accepted versions. Keep the support address current; it appears on every page.
+
+Once registration is complete, set `LEGAL_BUSINESS_NAME`,
+`LEGAL_BUSINESS_ADDRESS`, `LEGAL_BUSINESS_REGISTRATION`, and
+`LEGAL_BUSINESS_TIN`. They render in a details block on the Terms and Privacy
+pages. Leaving them empty keeps the generic "details provided on receipts"
+wording, so a pre-registration deployment does not display invented details.
+Omit any value you do not want public.
 
 ### Billing
 
@@ -146,6 +180,33 @@ printed CLI signing secret in `backend/.env`.
 extend accounts from the admin workspace. Prices are shown in Philippine pesos
 and are tax-inclusive by default (`BILLING_TAX_INCLUSIVE=true`). Confirm tax
 treatment with your accountant before issuing receipts.
+
+**Sandbox verification**
+
+With test keys in `backend/.env`, run the checker from `backend/`:
+
+```bash
+python -m scripts.check_billing_sandbox
+```
+
+It refuses live keys, verifies both secret keys authenticate, and checks that
+the Stripe webhook endpoint is registered with every event PaLaro handles.
+PayMongo does not expose a webhook-list endpoint, so confirm its events in the
+dashboard.
+
+To exercise a real test-mode checkout through the same code path as the account
+page:
+
+```bash
+python -m scripts.check_billing_sandbox \
+  --create-checkout qa@example.com --provider stripe --method card
+```
+
+For local Stripe webhooks, run `stripe listen --forward-to
+localhost:8000/api/v1/billing/webhook` and use the CLI signing secret. For
+PayMongo, expose the API with a tunnel and register the webhook in test mode.
+Complete the checkout with provider test credentials, then confirm the account
+shows the new access window and the payment appears under Admin → Revenue.
 
 ## 3. Build and start
 

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { LegalEntity } from "@/components/marketing/LegalEntity";
 import { SupportLink } from "@/components/marketing/SupportLink";
 
 export const metadata: Metadata = {
@@ -31,6 +32,7 @@ export default function PrivacyPage() {
         request&quot;. We may ask you to verify your identity before acting on a
         request.
       </p>
+      <LegalEntity />
 
       <h2>2. Data we collect</h2>
       <h3>Account data</h3>

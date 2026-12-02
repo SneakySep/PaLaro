@@ -448,6 +448,12 @@ export interface PublicConfig {
   minimum_age: number;
   terms_version: string;
   privacy_version: string;
+  legal: {
+    business_name: string;
+    address: string;
+    registration_number: string;
+    tin: string;
+  };
   billing: {
     enabled: boolean;
     provider: string;
