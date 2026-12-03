@@ -23,6 +23,8 @@ from data_pipeline.ingest.odds import (
     MARKET_STATS,
     NBA_MARKETS,
     RawPropQuote,
+    RawTeamQuote,
+    is_half_point,
     is_priceable_line,
 )
 
@@ -124,6 +126,116 @@ def parse_event_odds(
                         captured_at=market_time,
                     )
                 )
+    return quotes
+
+
+TEAM_MARKET_MAP: dict[str, str] = {
+    "h2h": "moneyline",
+    "spreads": "spread",
+    "totals": "total",
+}
+
+
+def _same_team(left: str, right: str) -> bool:
+    return left.strip().casefold() == right.strip().casefold()
+
+
+def parse_team_market_odds(
+    payload: list[dict[str, Any]], *, captured_at: datetime | None = None
+) -> list[RawTeamQuote]:
+    """Flatten the bulk NBA odds payload into one quote per team-market-side.
+
+    Spreads and totals are restricted to half-point lines. A whole line can
+    push, and the cover-probability model intentionally prices only strict
+    over/under or cover outcomes.
+    """
+    fallback_time = captured_at or datetime.now(UTC)
+    quotes: list[RawTeamQuote] = []
+    for event in payload:
+        if not isinstance(event, dict):
+            continue
+        event_id = str(event.get("id") or "").strip()
+        game_date = _game_date(event.get("commence_time"))
+        home_team = str(event.get("home_team") or "").strip()
+        away_team = str(event.get("away_team") or "").strip()
+        if not event_id or game_date is None or not home_team or not away_team:
+            continue
+
+        for bookmaker in event.get("bookmakers") or []:
+            sportsbook = str(
+                bookmaker.get("title") or bookmaker.get("key") or ""
+            ).strip()
+            if not sportsbook:
+                continue
+            for market in bookmaker.get("markets") or []:
+                market_key = str(market.get("key") or "")
+                market_name = TEAM_MARKET_MAP.get(market_key)
+                if market_name is None:
+                    continue
+                market_time = (
+                    _parse_datetime(market.get("last_update")) or fallback_time
+                )
+                for outcome in market.get("outcomes") or []:
+                    name = str(outcome.get("name") or "").strip()
+                    try:
+                        price = float(outcome.get("price"))
+                    except (TypeError, ValueError):
+                        continue
+                    if not math.isfinite(price) or price <= 1.0:
+                        continue
+
+                    if market_name == "moneyline":
+                        if _same_team(name, home_team):
+                            side = "home"
+                        elif _same_team(name, away_team):
+                            side = "away"
+                        else:
+                            continue
+                        line = None
+                    elif market_name == "spread":
+                        if _same_team(name, home_team):
+                            side = "home"
+                        elif _same_team(name, away_team):
+                            side = "away"
+                        else:
+                            continue
+                        point = outcome.get("point")
+                        try:
+                            line = float(point)
+                        except (TypeError, ValueError):
+                            continue
+                        if not is_half_point(line):
+                            continue
+                    else:
+                        lowered = name.casefold()
+                        if lowered == "over":
+                            side = "over"
+                        elif lowered == "under":
+                            side = "under"
+                        else:
+                            continue
+                        point = outcome.get("point")
+                        try:
+                            line = float(point)
+                        except (TypeError, ValueError):
+                            continue
+                        if not is_half_point(line):
+                            continue
+
+                    quotes.append(
+                        RawTeamQuote(
+                            event_id=event_id,
+                            game_date=game_date,
+                            home_team=home_team,
+                            away_team=away_team,
+                            market=market_name,
+                            side=side,
+                            line=line,
+                            price=price,
+                            sportsbook=sportsbook,
+                            captured_at=market_time,
+                        )
+                    )
     return quotes
 
 
@@ -354,5 +466,53 @@ class OddsApiProvider:
                 break
         return quotes
 
+    def fetch_team_quotes(
+        self,
+        dates: Sequence[date],
+        *,
+        markets: str = "h2h,spreads,totals",
+    ) -> list[RawTeamQuote]:
+        """Fetch team moneyline, spread, and total quotes in one bulk call."""
+        wanted = set(dates)
+        params: dict[str, Any] = {
+            "markets": markets,
+            "oddsFormat": "decimal",
+            "dateFormat": "iso",
+        }
+        if self.bookmakers:
+            params["bookmakers"] = self.bookmakers
+        elif self.regions:
+            params["regions"] = self.regions
 
-__all__ = ["OddsApiError", "OddsApiProvider", "parse_event_odds"]
+        payload = self._get(f"/v4/sports/{SPORT}/odds", params)
+        if not isinstance(payload, list):
+            raise OddsApiError("unexpected team-odds payload")
+
+        now = self.reference_time or datetime.now(UTC)
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=UTC)
+        events: list[dict[str, Any]] = []
+        for event in payload:
+            if not isinstance(event, dict):
+                continue
+            game_date = _game_date(event.get("commence_time"))
+            if game_date is None or (wanted and game_date not in wanted):
+                continue
+            start = _parse_datetime(event.get("commence_time"))
+            if start is None or start <= now:
+                continue
+            events.append(event)
+
+        self.events_considered = len(events)
+        self.events_requested = 1 if payload else 0
+        quotes = parse_team_market_odds(events)
+        self.events_with_quotes = len({quote.event_id for quote in quotes})
+        return quotes
+
+
+__all__ = [
+    "OddsApiError",
+    "OddsApiProvider",
+    "parse_event_odds",
+    "parse_team_market_odds",
+]

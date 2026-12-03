@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import math
 from datetime import date
 
@@ -12,7 +13,10 @@ from app.api.deps import enforce_archive_scope, get_current_user
 from app.db.session import get_db
 from app.models import Game, PlayerGameStat, Team
 from app.models.auth import User
+from app.services.market_predictor import build_game_markets
 from app.services.player_directory import resolve_names
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -56,12 +60,48 @@ class GameBoxScore(BaseModel):
     away: list[GameBoxPlayer]
 
 
+class MarketQuoteOut(BaseModel):
+    sportsbook: str
+    line: float | None = None
+    price: float
+    implied_probability: float
+    ev: float
+    captured_at: str
+
+
+class MarketSideOut(BaseModel):
+    side: str
+    label: str
+    model_line: float | None = None
+    model_probability: float | None = None
+    fair_decimal: float | None = None
+    quotes: list[MarketQuoteOut]
+    best: MarketQuoteOut | None = None
+
+
+class MarketGroupOut(BaseModel):
+    market: str
+    label: str
+    model_line: float | None = None
+    sides: list[MarketSideOut]
+
+
+class GameMarkets(BaseModel):
+    model_version: str
+    trained_through: str | None = None
+    generated_at: str
+    margin: float
+    total: float
+    groups: list[MarketGroupOut]
+
+
 class GameDetail(GameOut):
-    """A game plus its player box score when one has been ingested."""
+    """A game plus its box score and, for scheduled games, market lines."""
 
     home_name: str
     away_name: str
     box_score: GameBoxScore | None = None
+    markets: GameMarkets | None = None
 
 
 class SeasonOut(BaseModel):
@@ -235,6 +275,13 @@ def get_game_detail(
     )
     box_score = GameBoxScore(home=home, away=away) if stats else None
 
+    markets = None
+    if game.status != "final":
+        try:
+            markets = build_game_markets(db, game)
+        except Exception:  # pragma: no cover - never break game detail
+            logger.exception("market lines failed for game %s", game.nba_game_id)
+
     return GameDetail(
         game_id=game.nba_game_id,
         date=game.game_date.isoformat(),
@@ -247,6 +294,7 @@ def get_game_detail(
         home_name=game.home_team.name,
         away_name=game.away_team.name,
         box_score=box_score,
+        markets=markets,
     )
 
 

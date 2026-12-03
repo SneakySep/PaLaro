@@ -1,0 +1,315 @@
+"""Build model lines and sportsbook comparisons for one game."""
+
+from __future__ import annotations
+
+import logging
+import threading
+from datetime import UTC, datetime
+from pathlib import Path
+from statistics import NormalDist
+
+import pandas as pd
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.models import Game
+from app.services.predictor import FeatureMismatchError, PredictRequest, predict
+from app.services.team_odds import TeamBookQuote, load_team_quotes
+from data_pipeline.features.build import load_final_games, team_appearances
+from data_pipeline.features.schemas import BOX_METRIC_COLUMNS
+from data_pipeline.training.market_model import TeamMarketArtifact
+
+logger = logging.getLogger(__name__)
+
+_LOCK = threading.Lock()
+_CACHE: TeamMarketArtifact | None = None
+_CACHE_DIR: str | None = None
+
+
+class MarketModelNotReadyError(RuntimeError):
+    """Raised when the margin/total artifact has not been trained yet."""
+
+
+def get_market_artifact() -> TeamMarketArtifact:
+    global _CACHE, _CACHE_DIR
+    directory = settings.team_market_model_dir
+    with _LOCK:
+        if _CACHE is not None and _CACHE_DIR == directory:
+            return _CACHE
+        try:
+            _CACHE = TeamMarketArtifact.load(directory)
+        except (FileNotFoundError, ValueError) as exc:
+            raise MarketModelNotReadyError(
+                f"team market model not ready at {directory}; run scripts.train_markets"
+            ) from exc
+        _CACHE_DIR = directory
+        return _CACHE
+
+
+def reset_market_artifact_cache() -> None:
+    """Clear the cached artifact (used by tests and after retraining)."""
+    global _CACHE, _CACHE_DIR
+    with _LOCK:
+        _CACHE = None
+        _CACHE_DIR = None
+
+
+def model_is_ready(directory: str | Path | None = None) -> bool:
+    directory = Path(directory or settings.team_market_model_dir)
+    return (directory / "artifact.json").exists()
+
+
+def _home_win_probability(
+    features: dict[str, float],
+    game: Game,
+    margin: float,
+    artifact: TeamMarketArtifact,
+) -> float:
+    try:
+        response = predict(
+            PredictRequest(
+                game_id=game.nba_game_id,
+                home_team=game.home_team.abbr,
+                away_team=game.away_team.abbr,
+                features=features,
+            )
+        )
+        return float(response.home_win_prob)
+    except (FeatureMismatchError, FileNotFoundError, RuntimeError):
+        sigma = max(1.0, artifact.margin_residual_std)
+        return float(NormalDist().cdf(margin / sigma))
+
+
+def _quote_payload(
+    quote: TeamBookQuote,
+    probability: float,
+) -> dict:
+    implied = 1.0 / quote.price if quote.price > 1.0 else 1.0
+    ev = probability * (quote.price - 1.0) - (1.0 - probability)
+    return {
+        "sportsbook": quote.sportsbook,
+        "line": round(quote.line, 2) if quote.line is not None else None,
+        "price": round(quote.price, 3),
+        "implied_probability": round(implied, 4),
+        "ev": round(ev, 4),
+        "captured_at": quote.captured_at.isoformat(),
+    }
+
+
+def _side_payload(
+    *,
+    side: str,
+    label: str,
+    market: str,
+    model_line: float | None,
+    margin: float,
+    total: float,
+    quotes: list[TeamBookQuote],
+    moneyline_probability: float | None,
+    artifact: TeamMarketArtifact,
+) -> dict:
+    priced: list[tuple[dict, float]] = []
+    for quote in quotes:
+        if market == "moneyline":
+            probability = (
+                moneyline_probability
+                if moneyline_probability is not None
+                else 0.5
+            )
+        else:
+            point = quote.line if quote.line is not None else model_line
+            if point is None:
+                continue
+            probability = artifact.cover_probability(
+                market, side, float(point), margin, total
+            )
+        priced.append((_quote_payload(quote, probability), probability))
+
+    if priced:
+        best, model_probability = max(
+            priced, key=lambda item: item[0]["ev"]
+        )
+    elif market == "moneyline" and moneyline_probability is not None:
+        model_probability = moneyline_probability
+        best = None
+    else:
+        model_probability = None
+        best = None
+
+    return {
+        "side": side,
+        "label": label,
+        "model_line": round(model_line, 2) if model_line is not None else None,
+        "model_probability": (
+            round(model_probability, 4) if model_probability is not None else None
+        ),
+        "fair_decimal": (
+            round(1.0 / model_probability, 3)
+            if model_probability is not None and model_probability > 0
+            else None
+        ),
+        "quotes": [item[0] for item in priced],
+        "best": best,
+    }
+
+
+def build_game_markets(session: Session, game: Game) -> dict | None:
+    """Return model lines plus book quotes, or ``None`` when not ready."""
+    try:
+        artifact = get_market_artifact()
+    except MarketModelNotReadyError:
+        return None
+
+    games = load_final_games(session, None)
+    if games.empty:
+        return None
+    appearances = team_appearances(games)
+    from app.services.upcoming import (  # local import avoids a service cycle
+        _features_for_game,
+        _team_box_form,
+        _team_current_form,
+    )
+
+    form = _team_current_form(appearances, 5)
+    needs_box = any(
+        column in artifact.feature_columns for column in BOX_METRIC_COLUMNS
+    )
+    box_form = (
+        _team_box_form(session, games, appearances, 5)
+        if needs_box
+        else pd.DataFrame()
+    )
+    features = _features_for_game(
+        game,
+        form,
+        box_form,
+        list(BOX_METRIC_COLUMNS),
+        artifact.feature_columns,
+    )
+    if features is None:
+        return None
+
+    frame = pd.DataFrame([features], columns=artifact.feature_columns)
+    margin, total = artifact.predict(frame)
+    home_probability = _home_win_probability(features, game, margin, artifact)
+    away_probability = 1.0 - home_probability
+
+    targets: dict[tuple[str, str], float | None] = {
+        ("moneyline", "home"): None,
+        ("moneyline", "away"): None,
+        ("spread", "home"): -margin,
+        ("spread", "away"): margin,
+        ("total", "over"): total,
+        ("total", "under"): total,
+    }
+    quotes = load_team_quotes(session, game.id, targets)
+
+    home_label = game.home_team.abbr
+    away_label = game.away_team.abbr
+    groups = [
+        {
+            "market": "moneyline",
+            "label": "Moneyline",
+            "model_line": None,
+            "sides": [
+                _side_payload(
+                    side="home",
+                    label=home_label,
+                    market="moneyline",
+                    model_line=None,
+                    margin=margin,
+                    total=total,
+                    quotes=quotes.get(("moneyline", "home"), []),
+                    moneyline_probability=home_probability,
+                    artifact=artifact,
+                ),
+                _side_payload(
+                    side="away",
+                    label=away_label,
+                    market="moneyline",
+                    model_line=None,
+                    margin=margin,
+                    total=total,
+                    quotes=quotes.get(("moneyline", "away"), []),
+                    moneyline_probability=away_probability,
+                    artifact=artifact,
+                ),
+            ],
+        },
+        {
+            "market": "spread",
+            "label": "Point spread",
+            "model_line": round(-margin, 2),
+            "sides": [
+                _side_payload(
+                    side="home",
+                    label=home_label,
+                    market="spread",
+                    model_line=-margin,
+                    margin=margin,
+                    total=total,
+                    quotes=quotes.get(("spread", "home"), []),
+                    moneyline_probability=None,
+                    artifact=artifact,
+                ),
+                _side_payload(
+                    side="away",
+                    label=away_label,
+                    market="spread",
+                    model_line=margin,
+                    margin=margin,
+                    total=total,
+                    quotes=quotes.get(("spread", "away"), []),
+                    moneyline_probability=None,
+                    artifact=artifact,
+                ),
+            ],
+        },
+        {
+            "market": "total",
+            "label": "Total points",
+            "model_line": round(total, 2),
+            "sides": [
+                _side_payload(
+                    side="over",
+                    label="Over",
+                    market="total",
+                    model_line=total,
+                    margin=margin,
+                    total=total,
+                    quotes=quotes.get(("total", "over"), []),
+                    moneyline_probability=None,
+                    artifact=artifact,
+                ),
+                _side_payload(
+                    side="under",
+                    label="Under",
+                    market="total",
+                    model_line=total,
+                    margin=margin,
+                    total=total,
+                    quotes=quotes.get(("total", "under"), []),
+                    moneyline_probability=None,
+                    artifact=artifact,
+                ),
+            ],
+        },
+    ]
+
+    return {
+        "model_version": artifact.version,
+        "trained_through": artifact.trained_through,
+        "generated_at": datetime.now(UTC).isoformat(),
+        "margin": round(margin, 2),
+        "total": round(total, 2),
+        "groups": groups,
+    }
+
+
+__all__ = [
+    "MarketModelNotReadyError",
+    "build_game_markets",
+    "get_market_artifact",
+    "model_is_ready",
+    "reset_market_artifact_cache",
+]

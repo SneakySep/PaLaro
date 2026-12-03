@@ -41,6 +41,15 @@ def is_priceable_line(line: float) -> bool:
     return math.isclose(scaled, nearest, abs_tol=1e-9) and nearest % 2 != 0
 
 
+def is_half_point(value: float) -> bool:
+    """True for half-point handicaps/totals, including negative spreads."""
+    if not math.isfinite(value):
+        return False
+    scaled = abs(value) * 2.0
+    nearest = round(scaled)
+    return math.isclose(scaled, nearest, abs_tol=1e-9) and nearest % 2 != 0
+
+
 @dataclass(frozen=True)
 class RawPropQuote:
     """One book's over/under quote for a player prop before team/player matching."""
@@ -66,6 +75,34 @@ class PropOddsProvider(Protocol):
         """Return quotes for games on the requested dates (all when empty)."""
 
 
+@dataclass(frozen=True)
+class RawTeamQuote:
+    """One book's price for a team market before game matching."""
+
+    event_id: str
+    game_date: date_type
+    home_team: str
+    away_team: str
+    market: str  # moneyline | spread | total
+    side: str  # home | away | over | under
+    line: float | None
+    price: float
+    sportsbook: str
+    captured_at: datetime
+
+
+class TeamOddsProvider(Protocol):
+    """A source of raw team-market quotes."""
+
+    def fetch_team_quotes(
+        self,
+        dates: Sequence[date_type],
+        *,
+        markets: str = "h2h,spreads,totals",
+    ) -> list[RawTeamQuote]:
+        """Return quotes for games on the requested dates (all when empty)."""
+
+
 __all__ = [
     "MARKET_STATS",
     "NBA_MARKETS",
@@ -73,5 +110,8 @@ __all__ = [
     "STAT_MARKETS",
     "PropOddsProvider",
     "RawPropQuote",
+    "RawTeamQuote",
+    "TeamOddsProvider",
+    "is_half_point",
     "is_priceable_line",
 ]

@@ -279,6 +279,9 @@ python -m scripts.train --season 2023
 # ml/model_artifacts/player/; defaults to a chronological split)
 python -m scripts.train_players --train-season 2023 --train-season 2024 --validation-season 2025 --test-season 2026
 
+# Train team margin and total models (writes ml/model_artifacts/team_markets/)
+python -m scripts.train_markets
+
 # Upcoming schedule for the next 7 days (feeds /predict/upcoming)
 python -m scripts.sync_scoreboard --days 7
 ```
@@ -589,6 +592,51 @@ settled as a loss, which is stricter than a book voiding the leg and repricing,
 so a positive ROI here is a conservative result. Slates without stored lines are
 listed in the report instead of being silently skipped.
 
+### Team markets
+
+Team markets add model moneyline, point-spread, and totals projections beside
+the current prices from **1xBet, Betway, and Pinnacle**. They are intentionally
+separate from player props: the bulk odds endpoint is much cheaper, and the
+models answer different questions.
+
+```powershell
+cd backend
+
+# Train margin + total regressors (writes ml/model_artifacts/team_markets/)
+python -m scripts.train_markets
+
+# Sync upcoming team markets (3 credits for 3 markets, one region unit)
+python -m scripts.sync_market_odds --days 8
+
+# Fallback for a local book not covered by the API
+python -m scripts.sync_market_odds --csv data/odds/team_sample.csv
+```
+
+CSV header:
+
+```csv
+date,home_team,away_team,market,side,line,price,sportsbook,captured_at
+2026-12-04,BOS,NYK,moneyline,home,,1.72,1xBet,2026-12-03T17:00:00Z
+2026-12-04,BOS,NYK,spread,home,-4.5,1.91,1xBet,2026-12-03T17:00:00Z
+2026-12-04,BOS,NYK,total,over,221.5,1.90,1xBet,2026-12-03T17:00:00Z
+```
+
+The December 2026 refit scored a **12.33** margin MAE (baseline 13.80,
++10.7% skill, R² 0.135) and a **15.47** total MAE (baseline 15.82,
++2.2% skill, R² 0.050) on its untouched chronological holdout. The model is
+directionally useful but noisy; the UI shows the disagreement rather than a
+guaranteed edge.
+
+`GET /api/v1/games/{game_id}` includes a `markets` block for scheduled games
+with model lines, per-book quotes, implied probabilities, and EV. The block is
+`null` when the margin/total artifact has not been trained. The sync stores
+immutable snapshots and flips home/away sides when the odds provider lists a
+fixture in the opposite orientation from our database.
+
+The current Odds API plan does not include historical team-line snapshots, so
+there is no historical ROI/backtest claim for these markets yet. The displayed
+EV is a live model-vs-market comparison, not a proven return.
+
 ## API
 
 | Method | Endpoint | Description |
@@ -658,6 +706,7 @@ listed in the report instead of being silently skipped.
 | GET | `/api/v1/teams` | All known teams |
 | GET | `/api/v1/teams/{abbr}` | Team profile; defaults to the latest season. Use `?season=2023` or `?all_seasons=true` to change the scope |
 | GET | `/api/v1/games` | Games with optional `status`, `team`, `season`, `date_from`, `date_to`, `limit`, and `offset` filters |
+| GET | `/api/v1/games/{game_id}` | Game detail, box score for finals, and model/book market lines for scheduled games |
 | GET | `/api/v1/seasons` | Seasons present in the database, newest first, with game counts |
 | GET | `/api/v1/model/metrics` | Metrics and version metadata for the loaded model artifact |
 | GET | `/api/v1/predict/health` | Prediction-service health probe |
@@ -716,6 +765,7 @@ Makefile shortcuts: `make db-up`, `make backend-run`, `make frontend-run`, and
 12. Self-serve accounts, tiered plans, and server-enforced access ✅
 13. Stripe subscriptions + PayMongo e-wallet billing ✅
 14. TOTP admin 2FA, SMTP, public site, and production deployment ✅
+15. Team moneyline, spread, and total markets with model-vs-book lines ✅
 
 ## Prerequisites
 

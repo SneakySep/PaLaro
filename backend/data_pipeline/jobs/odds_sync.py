@@ -18,9 +18,14 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.models import Game, PlayerGameStat, PropLine
+from app.models import Game, PlayerGameStat, PropLine, TeamMarketLine
 from app.services.player_directory import nba_player_names
-from data_pipeline.ingest.odds import PropOddsProvider, RawPropQuote
+from data_pipeline.ingest.odds import (
+    PropOddsProvider,
+    RawPropQuote,
+    RawTeamQuote,
+    TeamOddsProvider,
+)
 
 _SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "v"}
 
@@ -463,8 +468,201 @@ def sync_prop_lines(
     return report
 
 
+@dataclass
+class TeamMarketSyncReport:
+    dates: list[str] = field(default_factory=list)
+    quotes: int = 0
+    stored: int = 0
+    duplicates: int = 0
+    unmatched_games: int = 0
+    unmatched_game_labels: list[str] = field(default_factory=list)
+    events_considered: int = 0
+    events_requested: int = 0
+    events_with_quotes: int = 0
+    quota_remaining: int | None = None
+    quota_used: int | None = None
+    quota_last_cost: int | None = None
+
+    def summary(self) -> str:
+        return (
+            "team odds sync "
+            f"{self.dates[0] if self.dates else '-'}.."
+            f"{self.dates[-1] if self.dates else '-'}: "
+            f"quotes={self.quotes}, stored={self.stored}, "
+            f"duplicates={self.duplicates}, "
+            f"unmatched games={self.unmatched_games}, "
+            f"events={self.events_with_quotes} with data, "
+            f"{self.events_requested} requested, "
+            f"{self.events_considered} considered"
+        )
+
+
+_TeamQuoteKey = tuple[int, str, str, str]
+_TeamQuoteValue = tuple[float | None, float]
+
+
+def _latest_team_quote_batches(
+    session: Session, game_ids: Iterable[int]
+) -> dict[_TeamQuoteKey, set[_TeamQuoteValue]]:
+    """Newest line/price values per game-book-market-side."""
+    ids = list({int(game_id) for game_id in game_ids})
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(
+            TeamMarketLine.game_id,
+            TeamMarketLine.sportsbook,
+            TeamMarketLine.market,
+            TeamMarketLine.side,
+            TeamMarketLine.line,
+            TeamMarketLine.price,
+            TeamMarketLine.captured_at,
+        )
+        .where(TeamMarketLine.game_id.in_(ids))
+        .order_by(
+            TeamMarketLine.game_id,
+            TeamMarketLine.sportsbook,
+            TeamMarketLine.market,
+            TeamMarketLine.side,
+            TeamMarketLine.captured_at.desc(),
+            TeamMarketLine.id.desc(),
+        )
+    ).all()
+
+    latest: dict[_TeamQuoteKey, tuple[float, set[_TeamQuoteValue]]] = {}
+    for game_id, sportsbook, market, side, line, price, captured_at in rows:
+        key = (int(game_id), str(sportsbook), str(market), str(side))
+        value = (
+            round(float(line), 2) if line is not None else None,
+            round(float(price), 3),
+        )
+        entry = latest.get(key)
+        if entry is None:
+            latest[key] = (_timestamp(captured_at), {value})
+            continue
+        newest_time, values = entry
+        if abs(_timestamp(captured_at) - newest_time) <= 1.0:
+            values.add(value)
+    return {key: values for key, (_, values) in latest.items()}
+
+
+def _event_orientation(
+    entry: _TeamGame, quote: RawTeamQuote
+) -> bool | None:
+    """Return True when the API's home team is our game's home team.
+
+    ``_match_game`` accepts a reversed fixture, so the caller must know
+    whether to flip moneyline and spread sides before storing them.
+    """
+    home_key = normalize_name(quote.home_team)
+    event_home_id = next(
+        (team_id for team_id, names in entry.team_names.items() if home_key in names),
+        None,
+    )
+    if event_home_id is None:
+        return None
+    return event_home_id == entry.game.home_team_id
+
+
+def _flip_side(side: str) -> str:
+    if side == "home":
+        return "away"
+    if side == "away":
+        return "home"
+    return side
+
+
+def sync_team_market_lines(
+    session: Session,
+    provider: TeamOddsProvider,
+    dates: Sequence[date],
+    *,
+    markets: str = "h2h,spreads,totals",
+) -> TeamMarketSyncReport:
+    """Fetch team markets, match them to stored games, and store snapshots."""
+    ordered_dates = sorted(
+        {
+            date.fromisoformat(str(day)) if isinstance(day, str) else day
+            for day in dates
+        }
+    )
+    report = TeamMarketSyncReport(dates=[day.isoformat() for day in ordered_dates])
+    if not ordered_dates:
+        return report
+
+    games = _load_team_games(session, ordered_dates)
+    quotes = provider.fetch_team_quotes(ordered_dates, markets=markets)
+    report.quotes = len(quotes)
+    _copy_provider_metrics(report, provider)
+    if not quotes:
+        return report
+
+    matched: list[tuple[RawTeamQuote, _TeamGame, bool]] = []
+    for quote in quotes:
+        result = _match_game(games, quote)
+        if result is None:
+            report.unmatched_games += 1
+            if len(report.unmatched_game_labels) < 10:
+                report.unmatched_game_labels.append(
+                    f"{quote.game_date.isoformat()} "
+                    f"{quote.away_team} @ {quote.home_team}"
+                )
+            continue
+        entry, _ = result
+        orientation = _event_orientation(entry, quote)
+        if orientation is None:
+            report.unmatched_games += 1
+            continue
+        matched.append((quote, entry, orientation))
+
+    if not matched:
+        return report
+
+    existing = _latest_team_quote_batches(
+        session, (entry.game.id for _, entry, _ in matched)
+    )
+    for quote, entry, normal_orientation in matched:
+        side = (
+            quote.side
+            if normal_orientation or quote.market == "total"
+            else _flip_side(quote.side)
+        )
+        key = (
+            int(entry.game.id),
+            quote.sportsbook,
+            quote.market,
+            side,
+        )
+        value = (
+            round(float(quote.line), 2) if quote.line is not None else None,
+            round(float(quote.price), 3),
+        )
+        values = existing.setdefault(key, set())
+        if value in values:
+            report.duplicates += 1
+            continue
+        values.add(value)
+        session.add(
+            TeamMarketLine(
+                game_id=int(entry.game.id),
+                sportsbook=quote.sportsbook,
+                market=quote.market,
+                side=side,
+                line=quote.line,
+                price=float(quote.price),
+                captured_at=quote.captured_at,
+            )
+        )
+        report.stored += 1
+
+    session.commit()
+    return report
+
+
 __all__ = [
     "OddsSyncReport",
+    "TeamMarketSyncReport",
     "normalize_name",
     "sync_prop_lines",
+    "sync_team_market_lines",
 ]

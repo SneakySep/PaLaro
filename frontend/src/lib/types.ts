@@ -63,10 +63,46 @@ export interface GameBoxScore {
   away: GameBoxPlayer[];
 }
 
+export interface MarketQuote {
+  sportsbook: string;
+  line: number | null;
+  price: number;
+  implied_probability: number;
+  ev: number;
+  captured_at: string;
+}
+
+export interface MarketSide {
+  side: string;
+  label: string;
+  model_line: number | null;
+  model_probability: number | null;
+  fair_decimal: number | null;
+  quotes: MarketQuote[];
+  best: MarketQuote | null;
+}
+
+export interface MarketGroup {
+  market: string;
+  label: string;
+  model_line: number | null;
+  sides: MarketSide[];
+}
+
+export interface GameMarkets {
+  model_version: string;
+  trained_through: string | null;
+  generated_at: string;
+  margin: number;
+  total: number;
+  groups: MarketGroup[];
+}
+
 export interface GameDetail extends Game {
   home_name: string;
   away_name: string;
   box_score: GameBoxScore | null;
+  markets: GameMarkets | null;
 }
 
 export interface Team {

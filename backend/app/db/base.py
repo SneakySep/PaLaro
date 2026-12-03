@@ -17,4 +17,5 @@ from app.models import (  # noqa: E402, F401
     player_game,
     prop_line,
     team,
+    team_market_line,
 )

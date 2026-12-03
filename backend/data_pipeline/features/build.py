@@ -116,6 +116,7 @@ def build_dataset(
     df = games.assign(
         home_win=(games["home_points"] > games["away_points"]).astype(int),
         home_margin=games["home_points"] - games["away_points"],
+        total_points=games["home_points"] + games["away_points"],
     )
 
     # -- team rolling + context, window per team --
@@ -192,6 +193,7 @@ def build_dataset(
         "season",
         "game_date",
         "home_margin",
+        "total_points",
         *feature_cols,
         TARGET_COLUMN,
     ]

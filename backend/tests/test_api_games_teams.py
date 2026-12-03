@@ -142,6 +142,55 @@ def _seed_box_score(db_session) -> None:
     db_session.commit()
 
 
+def test_game_detail_includes_market_lines(client, db_session, monkeypatch) -> None:
+    _seed(db_session)
+    from app.api.v1 import routes_games
+
+    quote = {
+        "sportsbook": "1xBet",
+        "line": -4.5,
+        "price": 1.91,
+        "implied_probability": 0.5236,
+        "ev": 0.0312,
+        "captured_at": "2026-12-03T12:00:00+00:00",
+    }
+    markets = {
+        "model_version": "test-markets",
+        "trained_through": "2024-10-02",
+        "generated_at": "2026-12-03T12:00:00+00:00",
+        "margin": 4.2,
+        "total": 221.5,
+        "groups": [
+            {
+                "market": "moneyline",
+                "label": "Moneyline",
+                "model_line": None,
+                "sides": [
+                    {
+                        "side": "home",
+                        "label": "AAA",
+                        "model_line": None,
+                        "model_probability": 0.58,
+                        "fair_decimal": 1.724,
+                        "quotes": [quote],
+                        "best": quote,
+                    }
+                ],
+            }
+        ],
+    }
+    monkeypatch.setattr(
+        routes_games, "build_game_markets", lambda db, game: markets
+    )
+
+    response = client.get("/api/v1/games/G4")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["markets"]["model_version"] == "test-markets"
+    assert body["markets"]["groups"][0]["market"] == "moneyline"
+    assert body["markets"]["groups"][0]["sides"][0]["quotes"][0]["sportsbook"] == "1xBet"
+
+
 def test_games_pagination_returns_total_header(client, db_session) -> None:
     _seed(db_session)
 

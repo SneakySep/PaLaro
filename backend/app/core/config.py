@@ -125,6 +125,7 @@ class Settings(BaseSettings):
     model_artifact_path: str = "ml/model_artifacts/xgb_model.ubj"
     feature_columns_path: str = "ml/model_artifacts/feature_columns.json"
     player_model_dir: str = "ml/model_artifacts/player"
+    team_market_model_dir: str = "ml/model_artifacts/team_markets"
 
     # Live data sync. Runs in-process with uvicorn by default; use the
     # standalone ``scripts.sync_live`` worker and set this to false if you run
@@ -157,6 +158,13 @@ class Settings(BaseSettings):
     # the free 500-credit plan supports about 100 event requests per month.
     odds_sync_max_events: int = 1
     odds_sync_min_credits: int = 50
+
+    # Team markets (moneyline / spread / total). The bulk endpoint is cheap:
+    # three markets x one region unit. Up to ten bookmakers count as one unit.
+    odds_team_bookmakers: str = "onexbet,betway,pinnacle"
+    odds_team_regions: str = ""
+    odds_team_markets: str = "h2h,spreads,totals"
+    odds_team_min_credits: int = 50
 
     @model_validator(mode="after")
     def _require_production_encryption_key(self) -> "Settings":
