@@ -24,6 +24,7 @@ import type {
   ParlayRequest,
   ParlayResponse,
   Plan,
+  PlayerRecentGame,
   PropDates,
   PropsSlate,
   PublicConfig,
@@ -247,6 +248,20 @@ export async function getProps(
   if (gameId) params.set("game_id", gameId);
   const qs = params.toString();
   return apiJson<PropsSlate>(`/api/v1/props${qs ? `?${qs}` : ""}`);
+}
+
+export async function getPlayerRecent(
+  playerId: number,
+  season: number,
+  before?: string,
+  limit = 5
+): Promise<PlayerRecentGame[]> {
+  const params = new URLSearchParams({ season: String(season) });
+  if (before) params.set("before", before);
+  params.set("limit", String(limit));
+  return apiJson<PlayerRecentGame[]>(
+    `/api/v1/players/${playerId}/recent?${params.toString()}`
+  );
 }
 
 export async function priceParlay(

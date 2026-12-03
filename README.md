@@ -573,6 +573,13 @@ whole file with one import time, which keeps a batch in a single snapshot.
 `data/odds/sample_finals_2026-11-16.csv` is an illustrative historical slate for
 exercising the book replay; it is not a record of actual closing lines.
 
+Each `GameProps` also carries a `suggestions` list: up to three
+`value` leans ranked by EV against a real book line, filtered on availability
+and minutes, with a `projection` fallback when no book line is available. The
+game drawer shows these as **Model leans**, and tapping a projected player
+loads that player's last five box-score lines from
+`GET /api/v1/players/{player_id}/recent?season=&before=&limit=5`.
+
 `POST /api/v1/parlay` reports a `book_price` per matched leg and combines them
 into `book_odds` when every leg matched the same book; a typed `book_odds`
 still overrides the market price. `GET /api/v1/props` exposes `line_source`
@@ -715,6 +722,7 @@ EV is a live model-vs-market comparison, not a proven return.
 | GET | `/api/v1/props?date=2026-11-16` | Player projections and over/under prices for a slate; defaults to the next scheduled date |
 | GET | `/api/v1/props/dates` | Upcoming slate dates with scheduled game counts |
 | GET | `/api/v1/props/health` | Player-prop model health and version |
+| GET | `/api/v1/players/{player_id}/recent?season=2026&before=2026-12-03` | Recent player box-score lines for the drawer's form panel |
 | POST | `/api/v1/parlay` | Joint probability, fair odds, EV, and Kelly for player-prop legs (plan-limited) |
 
 Public endpoints are limited to `/health*`, `/api/v1/public/*`, signup and
@@ -766,6 +774,7 @@ Makefile shortcuts: `make db-up`, `make backend-run`, `make frontend-run`, and
 13. Stripe subscriptions + PayMongo e-wallet billing ✅
 14. TOTP admin 2FA, SMTP, public site, and production deployment ✅
 15. Team moneyline, spread, and total markets with model-vs-book lines ✅
+16. In-game player view, recent form, and model-lean suggestions ✅
 
 ## Prerequisites
 

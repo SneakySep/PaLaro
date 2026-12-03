@@ -251,6 +251,24 @@ def test_game_detail_returns_player_box_score(client, db_session) -> None:
     assert away[0]["pra"] == 27
 
 
+def test_player_recent_games_returns_box_lines(client, db_session) -> None:
+    _seed(db_session)
+    _seed_box_score(db_session)
+
+    r = client.get(
+        "/api/v1/players/900001/recent",
+        params={"season": 2023, "before": "2023-10-02", "limit": 5},
+    )
+    assert r.status_code == 200
+    rows = r.json()
+    assert len(rows) == 1
+    assert rows[0]["game_id"] == "G1"
+    assert rows[0]["opponent"] == "BBB"
+    assert rows[0]["is_home"] is True
+    assert rows[0]["minutes"] == pytest.approx(34.5)
+    assert rows[0]["pra"] == 31
+
+
 def test_game_detail_scheduled_has_no_box_score(client, db_session) -> None:
     _seed(db_session)
 

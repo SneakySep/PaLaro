@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
@@ -90,6 +90,29 @@ class PlayerProps(BaseModel):
     markets: dict[str, PropMarket]
 
 
+class PlayerSuggestion(BaseModel):
+    """A model lean or spotlight for one player market."""
+
+    kind: str  # "value" when a book price exists, "projection" otherwise
+    player_id: int
+    name: str
+    team: str
+    opponent: str
+    stat: str
+    label: str
+    direction: str  # over | under
+    line: float | None = None
+    projection: float
+    model_probability: float
+    implied_probability: float | None = None
+    book_price: float | None = None
+    bookmaker: str | None = None
+    ev: float | None = None
+    play_probability: float
+    projected_minutes: float
+    reason: str
+
+
 class GameProps(BaseModel):
     game_id: str
     date: str
@@ -98,6 +121,7 @@ class GameProps(BaseModel):
     home_name: str
     away_name: str
     players: list[PlayerProps]
+    suggestions: list[PlayerSuggestion] = Field(default_factory=list)
 
 
 class PropsSlate(BaseModel):
@@ -513,6 +537,111 @@ def slate_projections(context: SlateContext) -> dict[tuple[int, str], float]:
     }
 
 
+def _suggestion_reason(
+    direction: str,
+    probability: float,
+    implied: float,
+    ev: float,
+) -> str:
+    return (
+        f"Model {probability:.1%} {direction} vs book {implied:.1%} "
+        f"implied · {ev:+.1%} EV"
+    )
+
+
+def _build_suggestions(players: list[PlayerProps]) -> list[PlayerSuggestion]:
+    """Rank a small, explainable set of player-prop leans.
+
+    A value lean needs a real book line, a plausible availability/minutes
+    profile, a non-extreme model probability, and positive EV. If no book-backed
+    lean clears those filters, fall back to the top projected scorer so the
+    section still gives the user something useful without implying value.
+    """
+    candidates: list[PlayerSuggestion] = []
+    for player in players:
+        if player.play_probability < 0.75 or player.projected_minutes < 15:
+            continue
+        best: PlayerSuggestion | None = None
+        for stat, market in player.markets.items():
+            if market.line_source != "book":
+                continue
+            line = market.book_line if market.book_line is not None else market.line
+            for direction, probability, price in (
+                ("over", market.over_probability, market.book_over_price),
+                ("under", market.under_probability, market.book_under_price),
+            ):
+                if price is None or price <= 1.0:
+                    continue
+                if not 0.55 <= probability <= 0.90:
+                    continue
+                implied = 1.0 / price
+                ev = probability * (price - 1.0) - (1.0 - probability)
+                if ev < 0.02:
+                    continue
+                suggestion = PlayerSuggestion(
+                    kind="value",
+                    player_id=player.player_id,
+                    name=player.name,
+                    team=player.team,
+                    opponent=player.opponent,
+                    stat=stat,
+                    label=market.label,
+                    direction=direction,
+                    line=line,
+                    projection=market.projection,
+                    model_probability=_round(probability),
+                    implied_probability=_round(implied),
+                    book_price=price,
+                    bookmaker=market.bookmaker,
+                    ev=_round(ev),
+                    play_probability=player.play_probability,
+                    projected_minutes=player.projected_minutes,
+                    reason=_suggestion_reason(direction, probability, implied, ev),
+                )
+                if best is None or (suggestion.ev or 0.0) > (best.ev or 0.0):
+                    best = suggestion
+        if best is not None:
+            candidates.append(best)
+
+    candidates.sort(key=lambda item: (-(item.ev or 0.0), item.name))
+    if candidates:
+        return candidates[:3]
+
+    fallback: list[PlayerSuggestion] = []
+    for player in players:
+        if player.play_probability < 0.75 or player.projected_minutes < 10:
+            continue
+        stat = "points" if "points" in player.markets else next(
+            iter(player.markets), None
+        )
+        if stat is None:
+            continue
+        market = player.markets[stat]
+        fallback.append(
+            PlayerSuggestion(
+                kind="projection",
+                player_id=player.player_id,
+                name=player.name,
+                team=player.team,
+                opponent=player.opponent,
+                stat=stat,
+                label=market.label,
+                direction="over",
+                line=market.line,
+                projection=market.projection,
+                model_probability=market.over_probability,
+                play_probability=player.play_probability,
+                projected_minutes=player.projected_minutes,
+                reason=(
+                    f"Top projected {market.label.lower()} · "
+                    f"{player.projected_minutes:.1f} min"
+                ),
+            )
+        )
+    fallback.sort(key=lambda item: (-item.projection, item.name))
+    return fallback[:3]
+
+
 def render_slate(
     context: SlateContext, book_board: BookBoard | None = None
 ) -> PropsSlate:
@@ -559,6 +688,7 @@ def render_slate(
                 home_name=game.home_name,
                 away_name=game.away_name,
                 players=players,
+                suggestions=_build_suggestions(players),
             )
         )
     games.sort(key=lambda game: (game.home_team, game.away_team))

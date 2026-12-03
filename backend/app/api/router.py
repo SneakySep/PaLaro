@@ -8,6 +8,7 @@ from app.api.v1 import (
     routes_export,
     routes_games,
     routes_model,
+    routes_players,
     routes_predict,
     routes_props,
     routes_public,
@@ -35,5 +36,6 @@ protected.include_router(routes_games.router, prefix="/v1", tags=["games"])
 protected.include_router(routes_teams.router, prefix="/v1", tags=["teams"])
 protected.include_router(routes_model.router, prefix="/v1", tags=["model"])
 protected.include_router(routes_props.router, prefix="/v1", tags=["props"])
+protected.include_router(routes_players.router, prefix="/v1", tags=["players"])
 protected.include_router(routes_export.router, prefix="/v1", tags=["export"])
 api_router.include_router(protected)

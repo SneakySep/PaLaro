@@ -219,6 +219,27 @@ export interface PlayerProps {
   markets: Record<PropStat, PropMarket>;
 }
 
+export interface PlayerSuggestion {
+  kind: "value" | "projection";
+  player_id: number;
+  name: string;
+  team: string;
+  opponent: string;
+  stat: PropStat;
+  label: string;
+  direction: PropDirection;
+  line: number | null;
+  projection: number;
+  model_probability: number;
+  implied_probability: number | null;
+  book_price: number | null;
+  bookmaker: string | null;
+  ev: number | null;
+  play_probability: number;
+  projected_minutes: number;
+  reason: string;
+}
+
 export interface GameProps {
   game_id: string;
   date: string;
@@ -227,6 +248,21 @@ export interface GameProps {
   home_name: string;
   away_name: string;
   players: PlayerProps[];
+  suggestions: PlayerSuggestion[];
+}
+
+export interface PlayerRecentGame {
+  game_id: string;
+  date: string;
+  opponent: string;
+  is_home: boolean;
+  did_play: boolean;
+  minutes: number | null;
+  points: number | null;
+  rebounds: number | null;
+  assists: number | null;
+  fg3_made: number | null;
+  pra: number | null;
 }
 
 export interface PropsSlate {
