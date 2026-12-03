@@ -334,19 +334,29 @@ trains on everything before a cutoff, tests on the window after it, then rolls
 forward.
 
 ```powershell
-python -m data_pipeline.training.walk_forward --season 2023 --season 2024 --season 2025 --season 2026 --folds 6
+python -m data_pipeline.training.walk_forward --season 2023 --season 2024 --season 2025 --season 2026 --folds 5
 ```
 
 Each fold reports accuracy, log-loss, ROC AUC, and the always-pick-home
 baseline, so the spread across folds and the edge over baseline are both
-visible. Reported results on four seasons (3,731 feature rows):
+visible. Reported results on four seasons (5 folds, 1,956 test games):
 
 | Metric | Value |
 | --- | --- |
-| Accuracy | 0.640 ± 0.039 (6 folds, 1,866 test games) |
-| ROC AUC | 0.669 ± 0.062 |
-| Baseline (always pick home) | 0.549 |
-| Edge over baseline | +9.2 points |
+| Accuracy | 0.623 ± 0.029 |
+| ROC AUC | 0.668 ± 0.047 |
+| Log loss | 0.651 |
+| Baseline (always pick home) | 0.546 |
+| Edge over baseline | +7.7 points |
+
+The production trainer uses a chronological 80/20 split, carves an inner
+early-stop slice and a separate calibration slice from the training period,
+and never shows the test set to the model. On the December 2026 refit the
+untouched 782-game holdout scored `0.639` accuracy, `0.644` log loss, `0.671`
+ROC AUC, `0.226` Brier, and `0.025` expected calibration error; the fitted Platt
+slope/intercept (`0.709` / `0.068`) are persisted in the artifact and applied at
+serving. The shipped model is then refit on all 3,911 games through
+`2026-11-30`, and `/model/metrics` exposes that cutoff.
 
 Predictions are point estimates. There is deliberately no confidence interval
 on the response: the previous Wilson band was computed from a single sample and
@@ -357,24 +367,26 @@ information.
 
 Props use a two-stage design: an availability classifier and a minutes
 regressor, followed by five XGBoost stat regressors trained on the same
-zero-leakage rolling features. The 2023–24 seasons fit the models, 2025
-calibrates over/under probabilities from residual quantiles, and 2026 is the
-holdout. Availability is priced separately and can optionally be overlaid on
-parlay legs (a DNP settles every leg as a loss).
+zero-leakage rolling features. The 2023–24 seasons fit the evaluation models,
+2025 supplies validation predictions, and 2026 is the holdout. Residual
+quantiles and the copula correlations come from that out-of-sample validation,
+while the artifact that ships is refit on all four seasons through
+`2026-11-30`. Availability is priced separately and can optionally be overlaid
+on parlay legs (a DNP settles every leg as a loss).
 
 2026 holdout, compared with a trailing-average baseline:
 
 | Target | Holdout MAE | Baseline MAE | Improvement |
 | --- | --- | --- | --- |
-| Minutes | 4.86 | 5.58 | +12.9% |
-| Points | 4.60 | 4.88 | +5.9% |
-| Rebounds | 1.87 | 1.96 | +4.7% |
-| Assists | 1.33 | 1.40 | +4.6% |
-| Threes | 0.90 | 0.91 | +0.7% |
-| PRA | 6.01 | 6.52 | +7.8% |
+| Minutes | 4.75 | 5.28 | +10.0% |
+| Points | 4.54 | 4.76 | +4.6% |
+| Rebounds | 1.86 | 1.94 | +3.7% |
+| Assists | 1.33 | 1.38 | +3.4% |
+| Threes | 0.91 | 0.91 | +0.9% |
+| PRA | 5.91 | 6.28 | +5.8% |
 
-Availability on the same holdout reaches ROC AUC `0.849`, log-loss `0.349`, and
-Brier `0.111` against an `81.6%` play rate. Threes are the hardest market — the
+Availability on the same holdout reaches ROC AUC `0.862`, log-loss `0.325`, and
+Brier `0.103` against an `82.6%` play rate. Threes are the hardest market — the
 model barely beats the baseline — so treat those probabilities as the least
 reliable on the board.
 

@@ -1,9 +1,20 @@
 "use client";
 
+import { Fragment, useMemo, useState } from "react";
+import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
-import type { Game } from "@/lib/types";
+import { useQuery } from "@tanstack/react-query";
+import { ApiError, getGameDetail, getProps } from "@/lib/api";
+import type {
+  Game,
+  GameBoxPlayer,
+  GameDetail,
+  PlayerProps,
+} from "@/lib/types";
+import { formatPercent } from "@/lib/parlay";
 import { teamColor } from "@/lib/teamColors";
 import { useDialog } from "@/lib/useDialog";
+import { useAuth } from "./auth/AuthProvider";
 import { TeamBadge } from "./ui/TeamBadge";
 
 interface GameDetailDrawerProps {
@@ -28,6 +39,568 @@ function formatStatus(status: string): string {
   return status.charAt(0).toUpperCase() + status.slice(1);
 }
 
+function formatMinutes(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
+function formatCount(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return String(Math.round(value));
+}
+
+function formatProjection(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return value.toFixed(1);
+}
+
+function formatShooting(made: number | null, attempted: number | null): string {
+  if (made == null && attempted == null) return "—";
+  return `${made ?? 0}-${attempted ?? 0}`;
+}
+
+function PanelSkeleton({ label }: { label: string }) {
+  return (
+    <div aria-busy="true" aria-label={label} className="flex flex-col gap-2">
+      <div className="skeleton h-3 w-28 rounded" />
+      <div className="skeleton h-9 w-full rounded-md" />
+      <div className="skeleton h-9 w-full rounded-md" />
+      <div className="skeleton h-9 w-full rounded-md" />
+    </div>
+  );
+}
+
+function ErrorPanel({
+  title,
+  message,
+  onRetry,
+}: {
+  title: string;
+  message: string;
+  onRetry?: () => void;
+}) {
+  return (
+    <div className="rounded-lg border border-line bg-surface-muted/40 px-4 py-3.5">
+      <p className="text-[12px] font-semibold text-ink">{title}</p>
+      <p className="mt-1 text-[11.5px] leading-relaxed text-muted">{message}</p>
+      {onRetry && (
+        <button type="button" onClick={onRetry} className="btn mt-3">
+          Try again
+        </button>
+      )}
+    </div>
+  );
+}
+
+function StatCell({
+  value,
+  strong = false,
+}: {
+  value: string;
+  strong?: boolean;
+}) {
+  return (
+    <td
+      className={`px-2 py-2 text-right tabular-nums ${
+        strong ? "font-semibold text-ink" : "text-muted"
+      }`}
+    >
+      {value}
+    </td>
+  );
+}
+
+function BoxScoreTable({ players }: { players: GameBoxPlayer[] }) {
+  const [expanded, setExpanded] = useState<number | null>(null);
+  const [showDnp, setShowDnp] = useState(false);
+
+  const played = useMemo(
+    () => players.filter((player) => player.did_play),
+    [players]
+  );
+  const dnp = useMemo(
+    () => players.filter((player) => !player.did_play),
+    [players]
+  );
+  const rows = showDnp ? players : played;
+
+  const totals = useMemo(
+    () =>
+      played.reduce(
+        (sum, player) => ({
+          minutes: sum.minutes + (player.minutes ?? 0),
+          points: sum.points + (player.points ?? 0),
+          rebounds: sum.rebounds + (player.rebounds ?? 0),
+          assists: sum.assists + (player.assists ?? 0),
+          threes: sum.threes + (player.fg3_made ?? 0),
+        }),
+        { minutes: 0, points: 0, rebounds: 0, assists: 0, threes: 0 }
+      ),
+    [played]
+  );
+
+  if (players.length === 0) {
+    return (
+      <p className="rounded-lg border border-dashed border-line-strong bg-surface-muted/30 px-4 py-5 text-center text-[11.5px] text-muted">
+        No player lines were recorded for this team.
+      </p>
+    );
+  }
+
+  return (
+    <div>
+      <div className="overflow-x-auto rounded-lg border border-line">
+        <table className="w-full min-w-[460px] border-collapse text-[11.5px]">
+          <thead>
+            <tr className="border-b border-line bg-surface-muted/40 text-[9px] uppercase tracking-[0.12em] text-muted">
+              <th scope="col" className="px-2.5 py-2 text-left font-bold">
+                Player
+              </th>
+              <th scope="col" className="px-2 py-2 text-right font-bold">
+                Min
+              </th>
+              <th scope="col" className="px-2 py-2 text-right font-bold">
+                Pts
+              </th>
+              <th scope="col" className="px-2 py-2 text-right font-bold">
+                Reb
+              </th>
+              <th scope="col" className="px-2 py-2 text-right font-bold">
+                Ast
+              </th>
+              <th scope="col" className="px-2 py-2 text-right font-bold">
+                3PM
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {rows.map((player) => {
+              const isOpen = expanded === player.player_id;
+              return (
+                <Fragment key={player.player_id}>
+                  <tr
+                    className={`transition-colors ${
+                      player.did_play
+                        ? "hover:bg-surface-muted/40"
+                        : "opacity-60"
+                    }`}
+                  >
+                    <td className="px-2.5 py-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpanded(isOpen ? null : player.player_id)
+                        }
+                        aria-expanded={isOpen}
+                        aria-controls={`box-detail-${player.player_id}`}
+                        className="flex w-full min-w-0 items-center gap-1.5 text-left font-medium text-ink"
+                      >
+                        <span className="truncate">{player.name}</span>
+                        {!player.did_play && (
+                          <span className="shrink-0 rounded border border-line px-1 py-px text-[8.5px] font-bold uppercase tracking-[0.08em] text-muted">
+                            DNP
+                          </span>
+                        )}
+                        <svg
+                          width="9"
+                          height="9"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.4"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                          className={`ml-auto shrink-0 text-muted transition-transform ${
+                            isOpen ? "rotate-180" : ""
+                          }`}
+                        >
+                          <path d="M6 9l6 6 6-6" />
+                        </svg>
+                      </button>
+                    </td>
+                    <StatCell value={formatMinutes(player.minutes)} />
+                    <StatCell value={formatCount(player.points)} strong />
+                    <StatCell value={formatCount(player.rebounds)} />
+                    <StatCell value={formatCount(player.assists)} />
+                    <StatCell value={formatCount(player.fg3_made)} />
+                  </tr>
+                  {isOpen && (
+                    <tr id={`box-detail-${player.player_id}`}>
+                      <td
+                        colSpan={6}
+                        className="bg-surface-muted/30 px-2.5 py-2.5"
+                      >
+                        <dl className="grid grid-cols-3 gap-x-4 gap-y-2 text-[10.5px] sm:grid-cols-6">
+                          {[
+                            {
+                              label: "FG",
+                              value: formatShooting(
+                                player.fg_made,
+                                player.fg_att
+                              ),
+                            },
+                            {
+                              label: "3P",
+                              value: formatShooting(
+                                player.fg3_made,
+                                player.fg3_att
+                              ),
+                            },
+                            {
+                              label: "FT",
+                              value: formatShooting(
+                                player.ft_made,
+                                player.ft_att
+                              ),
+                            },
+                            {
+                              label: "STL",
+                              value: formatCount(player.steals),
+                            },
+                            {
+                              label: "BLK",
+                              value: formatCount(player.blocks),
+                            },
+                            {
+                              label: "TO",
+                              value: formatCount(player.turnovers),
+                            },
+                            {
+                              label: "PF",
+                              value: formatCount(player.personal_fouls),
+                            },
+                            {
+                              label: "PRA",
+                              value: formatCount(player.pra),
+                            },
+                          ].map((item) => (
+                            <div key={item.label}>
+                              <dt className="text-[8.5px] font-bold uppercase tracking-[0.1em] text-muted">
+                                {item.label}
+                              </dt>
+                              <dd className="mt-0.5 font-medium tabular-nums text-ink">
+                                {item.value}
+                              </dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+          {played.length > 0 && (
+            <tfoot>
+              <tr className="border-t border-line bg-surface-muted/40 text-[10px]">
+                <th
+                  scope="row"
+                  className="px-2.5 py-2 text-left font-bold uppercase tracking-[0.1em] text-muted"
+                >
+                  Team totals
+                </th>
+                <td className="px-2 py-2 text-right tabular-nums text-muted">
+                  {formatMinutes(totals.minutes)}
+                </td>
+                <td className="px-2 py-2 text-right font-semibold tabular-nums text-ink">
+                  {totals.points}
+                </td>
+                <td className="px-2 py-2 text-right tabular-nums text-muted">
+                  {totals.rebounds}
+                </td>
+                <td className="px-2 py-2 text-right tabular-nums text-muted">
+                  {totals.assists}
+                </td>
+                <td className="px-2 py-2 text-right tabular-nums text-muted">
+                  {totals.threes}
+                </td>
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      </div>
+
+      {dnp.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowDnp((current) => !current)}
+          aria-pressed={showDnp}
+          className="mt-2 text-[10.5px] font-semibold text-link transition-colors hover:text-ink"
+        >
+          {showDnp
+            ? "Hide players who did not play"
+            : `Show ${dnp.length} player${dnp.length === 1 ? "" : "s"} who did not play`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function BoxScorePanel({ detail }: { detail: GameDetail }) {
+  const box = detail.box_score;
+  const [side, setSide] = useState<"away" | "home">(() =>
+    box && box.away.length === 0 && box.home.length > 0 ? "home" : "away"
+  );
+
+  if (!box) {
+    return (
+      <p className="rounded-lg border border-dashed border-line-strong bg-surface-muted/30 px-4 py-5 text-center text-[11.5px] leading-relaxed text-muted">
+        The box score for this game has not been synced yet. Final player lines
+        usually appear within a few hours of the game ending.
+      </p>
+    );
+  }
+
+  const players = side === "home" ? box.home : box.away;
+
+  return (
+    <div>
+      <div
+        role="tablist"
+        aria-label="Box score team"
+        className="mb-2.5 inline-flex rounded-lg border border-line bg-surface p-0.5"
+      >
+        {[
+          { key: "away" as const, abbr: detail.away_team },
+          { key: "home" as const, abbr: detail.home_team },
+        ].map((option) => {
+          const active = side === option.key;
+          return (
+            <button
+              key={option.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setSide(option.key)}
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.1em] transition-colors ${
+                active
+                  ? "bg-league text-league-ink"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              <TeamBadge abbr={option.abbr} size="xs" />
+              {option.abbr}
+            </button>
+          );
+        })}
+      </div>
+      <BoxScoreTable
+        key={`${detail.game_id}-${side}`}
+        players={players}
+      />
+    </div>
+  );
+}
+
+function ProjectionTeam({
+  abbr,
+  name,
+  players,
+}: {
+  abbr: string;
+  name: string;
+  players: PlayerProps[];
+}) {
+  const rows = useMemo(
+    () =>
+      [...players].sort(
+        (a, b) => b.projected_minutes - a.projected_minutes
+      ),
+    [players]
+  );
+
+  if (rows.length === 0) {
+    return (
+      <p className="px-3.5 py-3 text-[11px] text-muted">
+        No projections for this team yet.
+      </p>
+    );
+  }
+
+  return (
+    <div>
+      <div className="flex items-center gap-2 border-b border-line bg-surface-muted/35 px-3.5 py-2">
+        <TeamBadge abbr={abbr} size="xs" />
+        <span className="font-display text-[12px] font-extrabold uppercase tracking-[0.06em] text-ink">
+          {abbr}
+        </span>
+        <span className="truncate text-[10px] text-muted">{name}</span>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[500px] border-collapse text-[11.5px]">
+          <thead>
+            <tr className="border-b border-line text-[9px] uppercase tracking-[0.12em] text-muted">
+              <th scope="col" className="px-3 py-1.5 text-left font-bold">
+                Player
+              </th>
+              <th scope="col" className="px-2 py-1.5 text-right font-bold">
+                Min
+              </th>
+              <th scope="col" className="px-2 py-1.5 text-right font-bold">
+                Pts
+              </th>
+              <th scope="col" className="px-2 py-1.5 text-right font-bold">
+                Reb
+              </th>
+              <th scope="col" className="px-2 py-1.5 text-right font-bold">
+                Ast
+              </th>
+              <th scope="col" className="px-2 py-1.5 text-right font-bold">
+                3PM
+              </th>
+              <th scope="col" className="px-3 py-1.5 text-right font-bold">
+                Play
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {rows.map((player) => {
+              const probable = player.play_probability >= 0.9;
+              return (
+                <tr key={player.player_id} className="hover:bg-surface-muted/30">
+                  <td className="max-w-[190px] px-3 py-1.5">
+                    <span className="block truncate font-medium text-ink">
+                      {player.name}
+                    </span>
+                  </td>
+                  <StatCell
+                    value={formatProjection(player.projected_minutes)}
+                  />
+                  <StatCell
+                    value={formatProjection(player.markets.points?.projection)}
+                    strong
+                  />
+                  <StatCell
+                    value={formatProjection(
+                      player.markets.rebounds?.projection
+                    )}
+                  />
+                  <StatCell
+                    value={formatProjection(player.markets.assists?.projection)}
+                  />
+                  <StatCell
+                    value={formatProjection(player.markets.fg3_made?.projection)}
+                  />
+                  <td className="px-3 py-1.5 text-right">
+                    <span
+                      className={`inline-flex rounded-full border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.06em] ${
+                        probable
+                          ? "border-court/30 bg-court-soft text-court"
+                          : "border-line bg-surface-muted/60 text-muted"
+                      }`}
+                    >
+                      {probable
+                        ? "Probable"
+                        : `${formatPercent(player.play_probability, 0)} play`}
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function ProjectionsPanel({ game }: { game: Game }) {
+  const { user } = useAuth();
+  const propsEnabled = Boolean(user?.plan.features.props);
+
+  const propsQuery = useQuery({
+    queryKey: ["game-props", game.game_id, game.date],
+    queryFn: () => getProps(game.date, game.game_id),
+    enabled: propsEnabled,
+    retry: false,
+    staleTime: 60_000,
+  });
+
+  if (!propsEnabled) {
+    return (
+      <div className="rounded-lg border border-court/20 bg-court-soft px-4 py-3.5">
+        <p className="text-[12px] font-semibold text-ink">
+          Player projections require a props plan
+        </p>
+        <p className="mt-1 text-[11.5px] leading-relaxed text-court">
+          Starter and above include projected minutes, points, rebounds,
+          assists, and threes for every scheduled game.
+        </p>
+        <Link href="/pricing" className="btn btn-primary mt-3">
+          Compare plans
+        </Link>
+      </div>
+    );
+  }
+
+  if (propsQuery.isLoading) {
+    return <PanelSkeleton label="Loading player projections" />;
+  }
+
+  if (propsQuery.isError) {
+    const error = propsQuery.error;
+    const message =
+      error instanceof ApiError
+        ? error.message
+        : "Could not load player projections for this game.";
+    return (
+      <ErrorPanel
+        title="Projections unavailable"
+        message={message}
+        onRetry={() => propsQuery.refetch()}
+      />
+    );
+  }
+
+  const gameProps =
+    propsQuery.data?.games.find((entry) => entry.game_id === game.game_id) ??
+    propsQuery.data?.games[0] ??
+    null;
+
+  if (!gameProps || gameProps.players.length === 0) {
+    return (
+      <p className="rounded-lg border border-dashed border-line-strong bg-surface-muted/30 px-4 py-5 text-center text-[11.5px] leading-relaxed text-muted">
+        Projections for this game are not available yet. The model publishes
+        them once the slate is within range and player availability is known.
+      </p>
+    );
+  }
+
+  const away = gameProps.players.filter((player) => !player.is_home);
+  const home = gameProps.players.filter((player) => player.is_home);
+
+  return (
+    <div>
+      <div className="overflow-hidden rounded-lg border border-line">
+        <ProjectionTeam
+          abbr={gameProps.away_team}
+          name={gameProps.away_name}
+          players={away}
+        />
+        <ProjectionTeam
+          abbr={gameProps.home_team}
+          name={gameProps.home_name}
+          players={home}
+        />
+      </div>
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[10px] text-muted">
+          Model projections, not book lines. Play is the modeled chance the
+          player appears.
+        </p>
+        <Link
+          href={`/dashboard?tab=props&date=${game.date}&game=${game.game_id}`}
+          className="text-link shrink-0 text-[10.5px] font-semibold"
+        >
+          Open full props board
+        </Link>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Slide-over with a single game's detail.
  *
@@ -37,11 +610,24 @@ function formatStatus(status: string): string {
 export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
   const dialogRef = useDialog<HTMLElement>(Boolean(game), onClose);
 
+  const detailQuery = useQuery({
+    queryKey: ["game-detail", game?.game_id],
+    queryFn: () => getGameDetail(game!.game_id),
+    enabled: Boolean(game),
+    retry: false,
+    // Finals are immutable, but keep a short window so a late box-score sync
+    // shows up without a full page reload.
+    staleTime: game?.status === "final" ? 5 * 60_000 : 60_000,
+  });
+
   const home = game ? teamColor(game.home_team) : null;
   const away = game ? teamColor(game.away_team) : null;
   const hasScore = game?.home_points != null && game?.away_points != null;
   const homeWon = hasScore && game!.home_points! > game!.away_points!;
   const awayWon = hasScore && game!.away_points! > game!.home_points!;
+  const detail = detailQuery.data;
+  const homeName = detail?.home_name ?? home?.name ?? game?.home_team ?? "";
+  const awayName = detail?.away_name ?? away?.name ?? game?.away_team ?? "";
 
   return (
     <AnimatePresence>
@@ -62,7 +648,7 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
             aria-modal="true"
             aria-labelledby="game-detail-title"
             tabIndex={-1}
-            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col overflow-y-auto border-l border-line bg-surface shadow-[-24px_0_70px_-40px_rgb(0_0_0/0.55)] outline-none sm:rounded-l-xl"
+            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-2xl flex-col overflow-y-auto border-l border-line bg-surface shadow-[-24px_0_70px_-40px_rgb(0_0_0/0.55)] outline-none sm:rounded-l-xl"
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
@@ -90,7 +676,7 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
                   id="game-detail-title"
                   className="mt-1.5 font-display text-[26px] font-extrabold leading-[1.02] tracking-[-0.01em] text-ink"
                 >
-                  {away.name} at {home.name}
+                  {awayName} at {homeName}
                 </h2>
               </div>
               <button
@@ -105,7 +691,7 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
               </button>
             </div>
 
-            <div className="px-5 pb-6">
+            <div className="px-5 pb-5">
               <div className="relative overflow-hidden rounded-lg bg-league p-4 text-league-ink">
                 <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
                   <div className="flex min-w-0 flex-col items-center gap-2 text-center">
@@ -114,7 +700,7 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
                       {game.away_team}
                     </span>
                     <span className="w-full truncate text-[10.5px] text-league-muted">
-                      {away.name}
+                      {awayName}
                     </span>
                     {hasScore && (
                       <span
@@ -135,7 +721,7 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
                       {game.home_team}
                     </span>
                     <span className="w-full truncate text-[10.5px] text-league-muted">
-                      {home.name}
+                      {homeName}
                     </span>
                     {hasScore && (
                       <span
@@ -149,6 +735,50 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
                   </div>
                 </div>
               </div>
+            </div>
+
+            <div className="px-5 pb-5">
+              {game.status === "final" ? (
+                <>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <h3 className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-muted">
+                      Box score
+                    </h3>
+                    {detail?.box_score && (
+                      <span className="text-[10px] text-muted">
+                        Tap a player for the full line
+                      </span>
+                    )}
+                  </div>
+                  {detailQuery.isLoading ? (
+                    <PanelSkeleton label="Loading box score" />
+                  ) : detailQuery.isError ? (
+                    <ErrorPanel
+                      title="Box score unavailable"
+                      message={
+                        detailQuery.error instanceof ApiError
+                          ? detailQuery.error.message
+                          : "Could not load this game's box score."
+                      }
+                      onRetry={() => detailQuery.refetch()}
+                    />
+                  ) : detail ? (
+                    <BoxScorePanel key={detail.game_id} detail={detail} />
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <h3 className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-muted">
+                      Projected player lines
+                    </h3>
+                    <span className="text-[10px] text-muted">
+                      Scheduled game
+                    </span>
+                  </div>
+                  <ProjectionsPanel key={game.game_id} game={game} />
+                </>
+              )}
             </div>
 
             <div className="px-5 pb-8">
@@ -178,7 +808,7 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
                     />
                     <Row
                       label="Winner"
-                      value={homeWon ? home.name : away.name}
+                      value={homeWon ? homeName : awayName}
                     />
                   </>
                 ) : (

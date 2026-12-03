@@ -17,6 +17,7 @@ import type {
   BillingCheckout,
   BillingHistory,
   Game,
+  GameDetail,
   HealthResponse,
   InviteResponse,
   ModelMetrics,
@@ -189,6 +190,12 @@ export async function getGames(filters: GameFilters = {}): Promise<GamesPage> {
     games,
     total: Number.isFinite(parsedTotal) ? parsedTotal : games.length,
   };
+}
+
+export async function getGameDetail(gameId: string): Promise<GameDetail> {
+  return apiJson<GameDetail>(
+    `/api/v1/games/${encodeURIComponent(gameId)}`
+  );
 }
 
 export async function getTeams(): Promise<Team[]> {

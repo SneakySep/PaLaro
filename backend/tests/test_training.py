@@ -89,8 +89,13 @@ def test_train_model_end_to_end_and_persists(db_session, artifact_paths) -> None
     report = train_model(db_session, seasons=[2023], params={"n_estimators": 100})
 
     assert report.n_train > 0 and report.n_test > 0
+    assert report.n_fit > 0 and report.n_calibration > 0
+    assert report.n_refit > report.n_train
     assert 0.0 <= report.accuracy <= 1.0
     assert report.log_loss > 0.0
+    assert 0.0 <= report.brier <= 1.0
+    assert 0.0 <= report.calibration_error <= 1.0
+    assert report.trained_through is not None
     assert set(report.feature_importance) >= set(build_dataset(db_session).feature_columns)
 
     # Artifact round-trips and carries identical feature columns.
@@ -100,6 +105,12 @@ def test_train_model_end_to_end_and_persists(db_session, artifact_paths) -> None
     assert loaded.version == report.version
     assert loaded.feature_columns == build_dataset(db_session).feature_columns
     assert loaded.metrics["accuracy"] == report.accuracy
+    assert loaded.metrics["brier"] == report.brier
+    assert loaded.calibration_slope == report.calibration_slope
+    assert loaded.calibration_intercept == report.calibration_intercept
+    assert loaded.trained_through == report.trained_through
+    # The production artifact was refit on every row, not just the fit slice.
+    assert loaded.metrics["n_refit"] == len(build_dataset(db_session).df)
 
 
 def test_train_model_empty_data_raises(db_session) -> None:

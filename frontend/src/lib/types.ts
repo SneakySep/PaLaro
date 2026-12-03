@@ -37,6 +37,38 @@ export interface Game {
   season?: number | null;
 }
 
+export interface GameBoxPlayer {
+  player_id: number;
+  name: string;
+  did_play: boolean;
+  minutes: number | null;
+  points: number | null;
+  rebounds: number | null;
+  assists: number | null;
+  steals: number | null;
+  blocks: number | null;
+  turnovers: number | null;
+  personal_fouls: number | null;
+  fg_made: number | null;
+  fg_att: number | null;
+  fg3_made: number | null;
+  fg3_att: number | null;
+  ft_made: number | null;
+  ft_att: number | null;
+  pra: number | null;
+}
+
+export interface GameBoxScore {
+  home: GameBoxPlayer[];
+  away: GameBoxPlayer[];
+}
+
+export interface GameDetail extends Game {
+  home_name: string;
+  away_name: string;
+  box_score: GameBoxScore | null;
+}
+
 export interface Team {
   id: number;
   abbr: string;
@@ -53,8 +85,13 @@ export interface ModelMetrics {
   accuracy: number | null;
   log_loss: number | null;
   roc_auc: number | null;
+  brier: number | null;
+  calibration_error: number | null;
+  calibration_slope: number | null;
+  calibration_intercept: number | null;
   n_features: number;
   trained_at: string | null;
+  trained_through: string | null;
 }
 
 export interface FormBucket {
@@ -484,6 +521,9 @@ export interface PublicModel {
   accuracy: number | null;
   log_loss: number | null;
   roc_auc: number | null;
+  brier: number | null;
+  calibration_error: number | null;
+  trained_through: string | null;
   n_features: number;
   note: string;
 }

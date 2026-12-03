@@ -121,6 +121,9 @@ class PlayerEvalReport:
     over_under: dict[str, dict[str, float]]
     artifact_dir: str = ""
     top_features: dict[str, list[tuple[str, float]]] = field(default_factory=dict)
+    refit_seasons: list[int] = field(default_factory=list)
+    trained_through: str = ""
+    n_refit: int = 0
 
     def summary_lines(self) -> list[str]:
         lines = [
@@ -467,7 +470,47 @@ def train_player_models(
         },
     }
     metrics["over_under"] = _over_under_metrics(artifact, stat_test, test_predictions)
+
+    # The metrics above come from models fit on the training seasons only. The
+    # artifact that ships to production is refit on every season, including the
+    # validation and test slices, while residual quantiles and the copula stay
+    # out of sample (they describe forecast errors, not model parameters).
+    refit_seasons = sorted(
+        int(value) for value in stat_rows["season"].dropna().unique()
+    )
+    trained_through = (
+        pd.to_datetime(dataset.df["game_date"]).max().date().isoformat()
+        if "game_date" in dataset.df.columns
+        else ""
+    )
+    metrics["refit_seasons"] = refit_seasons
+    metrics["trained_through"] = trained_through
+    metrics["n_refit"] = len(stat_rows)
     artifact.metrics = metrics
+
+    availability_model = xgb.XGBClassifier(
+        **{**AVAILABILITY_PARAMS, **(availability_params or {})}
+    )
+    availability_model.fit(
+        availability[feature_columns],
+        availability["played"].astype(int),
+        verbose=False,
+    )
+    minutes_model = xgb.XGBRegressor(
+        **{**REGRESSOR_PARAMS, **(regressor_params or {})}
+    )
+    minutes_model.fit(stat_rows[feature_columns], stat_rows["minutes"], verbose=False)
+    stat_models = {}
+    for stat in PROP_STATS:
+        model = xgb.XGBRegressor(**{**REGRESSOR_PARAMS, **(regressor_params or {})})
+        model.fit(stat_rows[feature_columns], stat_rows[stat], verbose=False)
+        stat_models[stat] = model
+
+    artifact.availability = availability_model
+    artifact.minutes = minutes_model
+    artifact.stat_models = stat_models
+    artifact.trained_through = trained_through
+    artifact.refit_seasons = refit_seasons
 
     artifact_dir_path = ""
     if save:
@@ -495,6 +538,9 @@ def train_player_models(
         over_under=metrics["over_under"],
         artifact_dir=artifact_dir_path,
         top_features=top_features,
+        refit_seasons=refit_seasons,
+        trained_through=trained_through,
+        n_refit=len(stat_rows),
     )
 
 
@@ -555,7 +601,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(
             f"rows: train={report.n_train} validation={report.n_validation} "
-            f"test={report.n_test}"
+            f"test={report.n_test} refit={report.n_refit}"
+        )
+        print(
+            f"production refit seasons={report.refit_seasons} "
+            f"through={report.trained_through}"
         )
         for line in report.summary_lines():
             print(f"  {line}")

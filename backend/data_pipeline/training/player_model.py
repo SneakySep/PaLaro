@@ -114,6 +114,8 @@ class PropModelArtifact:
     correlation_stats: list[str] = field(default_factory=lambda: list(COPULA_STATS))
     correlation_matrix: list[list[float]] = field(default_factory=list)
     trained_at: str = ""
+    trained_through: str = ""
+    refit_seasons: list[int] = field(default_factory=list)
 
     # -- persistence ---------------------------------------------------------
 
@@ -128,6 +130,8 @@ class PropModelArtifact:
         metadata = {
             "version": self.version,
             "trained_at": self.trained_at,
+            "trained_through": self.trained_through,
+            "refit_seasons": self.refit_seasons,
             "feature_columns": self.feature_columns,
             "metrics": _jsonable(self.metrics),
             "quantile_levels": self.quantile_levels,
@@ -180,6 +184,8 @@ class PropModelArtifact:
             correlation_stats=metadata.get("correlation_stats", list(COPULA_STATS)),
             correlation_matrix=metadata.get("correlation_matrix", []),
             trained_at=metadata.get("trained_at", ""),
+            trained_through=metadata.get("trained_through", ""),
+            refit_seasons=metadata.get("refit_seasons", []),
         )
 
     # -- feature alignment ---------------------------------------------------

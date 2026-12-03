@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -85,6 +86,44 @@ def test_aligned_feature_frame_reorders_and_ignores_extras() -> None:
 def test_aligned_feature_frame_rejects_missing() -> None:
     with pytest.raises(FeatureMismatchError):
         aligned_feature_frame({"a": 1.0}, ["a", "b"])
+
+
+def test_predict_service_applies_persisted_calibration(monkeypatch) -> None:
+    from app.services import predictor as predictor_mod
+    from app.services.predictor import predict
+    from data_pipeline.training.calibration import apply_platt
+
+    class _Model:
+        def predict_proba(self, frame):
+            return np.array([[0.3, 0.7]])
+
+    class _Artifact:
+        model = _Model()
+        feature_columns = ("a",)
+        version = "calibrated-test"
+        calibration_slope = 2.0
+        calibration_intercept = -0.25
+
+        def calibrate_probability(self, probability: float) -> float:
+            return float(
+                apply_platt(
+                    probability,
+                    self.calibration_slope,
+                    self.calibration_intercept,
+                )
+            )
+
+    monkeypatch.setattr(predictor_mod, "get_artifact", lambda: _Artifact())
+    response = predict(
+        PredictRequest(
+            game_id="G1",
+            home_team="AAA",
+            away_team="BBB",
+            features={"a": 0.5},
+        )
+    )
+    expected = round(float(apply_platt(0.7, 2.0, -0.25)), 4)
+    assert response.home_win_prob == pytest.approx(expected)
 
 
 def test_predict_service_returns_sane_probability(trained_artifact) -> None:

@@ -45,6 +45,7 @@ def _stub_artifact(monkeypatch: pytest.MonkeyPatch) -> None:
             "feature_columns": list(FEATURE_COLUMNS),
             "version": "test",
             "metrics": {},
+            "calibrate_probability": staticmethod(lambda probability: probability),
         },
     )()
     # ``upcoming`` binds ``get_artifact`` at import time, so patching the

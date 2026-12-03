@@ -16,6 +16,7 @@ from pathlib import Path
 import xgboost as xgb
 
 from app.core.config import settings
+from data_pipeline.training.calibration import apply_platt
 
 
 @dataclass
@@ -26,6 +27,27 @@ class ModelArtifact:
     feature_columns: list[str]
     version: str
     metrics: dict[str, float]
+    calibration_slope: float = 1.0
+    calibration_intercept: float = 0.0
+    trained_through: str | None = None
+
+    def calibrate_probability(self, probability: float) -> float:
+        """Apply the persisted Platt scaling to one raw probability."""
+        return float(
+            apply_platt(
+                probability,
+                self.calibration_slope,
+                self.calibration_intercept,
+            )
+        )
+
+    def calibrate_probabilities(self, probabilities):
+        """Apply the persisted Platt scaling to an array of probabilities."""
+        return apply_platt(
+            probabilities,
+            self.calibration_slope,
+            self.calibration_intercept,
+        )
 
     def save(
         self,
@@ -44,6 +66,11 @@ class ModelArtifact:
                     "version": self.version,
                     "feature_columns": self.feature_columns,
                     "metrics": self.metrics,
+                    "calibration": {
+                        "slope": self.calibration_slope,
+                        "intercept": self.calibration_intercept,
+                    },
+                    "trained_through": self.trained_through,
                 }
             ),
             encoding="utf-8",
@@ -62,9 +89,13 @@ class ModelArtifact:
         model = xgb.XGBClassifier()
         model.load_model(str(model_path))
         meta = json.loads(features_path.read_text(encoding="utf-8"))
+        calibration = meta.get("calibration") or {}
         return cls(
             model=model,
             feature_columns=meta["feature_columns"],
             version=meta["version"],
             metrics=meta["metrics"],
+            calibration_slope=float(calibration.get("slope", 1.0)),
+            calibration_intercept=float(calibration.get("intercept", 0.0)),
+            trained_through=meta.get("trained_through"),
         )

@@ -9,8 +9,8 @@ import { WinProbabilityBar } from "./ui/WinProbabilityBar";
 
 interface PredictionCardProps {
   prediction: UpcomingPrediction;
-  /** Training timestamp from the model metrics endpoint, used for the footer. */
-  trainedAt?: string | null;
+  /** Last game date the model was trained on, used for the footer. */
+  trainedThrough?: string | null;
 }
 
 function formatDate(iso: string): string {
@@ -23,7 +23,8 @@ function formatDate(iso: string): string {
 
 function parseTrainedAt(value?: string | null): Date | null {
   if (!value) return null;
-  // The API returns a compact `YYYYMMDDHHMMSS` timestamp, but accept ISO too.
+  // The API returns an ISO date for the data cutoff; accept the compact
+  // `YYYYMMDDHHMMSS` build timestamp too for older artifacts.
   if (/^\d{14}$/.test(value)) {
     const year = Number(value.slice(0, 4));
     const month = Number(value.slice(4, 6)) - 1;
@@ -34,7 +35,11 @@ function parseTrainedAt(value?: string | null): Date | null {
     const date = new Date(year, month, day, hours, minutes, seconds);
     return Number.isNaN(date.getTime()) ? null : date;
   }
-  const date = new Date(value);
+  // Parse a bare cutoff date at local noon so the calendar day never shifts
+  // backwards in western timezones.
+  const date = new Date(
+    /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00` : value
+  );
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
@@ -44,7 +49,10 @@ function parseTrainedAt(value?: string | null): Date | null {
  * The probability is the focal number; team colors are confined to a thin
  * split edge and the badges so the card still reads as neutral chrome.
  */
-export function PredictionCard({ prediction, trainedAt }: PredictionCardProps) {
+export function PredictionCard({
+  prediction,
+  trainedThrough,
+}: PredictionCardProps) {
   const {
     home_team,
     away_team,
@@ -57,12 +65,16 @@ export function PredictionCard({ prediction, trainedAt }: PredictionCardProps) {
   const away = teamColor(away_team);
   const favored = home_win_prob >= 0.5 ? home_team : away_team;
   const favoredColor = teamColor(favored);
-  const trainedDate = parseTrainedAt(trainedAt);
+  const trainedDate = parseTrainedAt(trainedThrough);
   const trainedLabel = trainedDate
-    ? trainedDate.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+    ? trainedDate.toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      })
     : null;
   const trainedTitle = `Model ${model_version}${
-    trainedDate ? ` · trained ${trainedDate.toLocaleString("en-US")}` : ""
+    trainedDate ? ` · data through ${trainedDate.toLocaleDateString("en-US")}` : ""
   }`;
 
   return (
@@ -178,7 +190,7 @@ export function PredictionCard({ prediction, trainedAt }: PredictionCardProps) {
               <circle cx="12" cy="12" r="9" />
               <path d="M12 11v5M12 8h.01" />
             </svg>
-            {trainedLabel ? `Updated ${trainedLabel}` : "Model details"}
+            {trainedLabel ? `Data through ${trainedLabel}` : "Model details"}
           </span>
         </div>
       </div>

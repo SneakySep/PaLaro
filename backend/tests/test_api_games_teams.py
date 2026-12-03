@@ -11,10 +11,11 @@ from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.db.session import get_db
 from app.main import create_app
-from app.models import Game, Team
+from app.models import Game, PlayerGameStat, Team
 from tests.conftest import install_test_auth
 
 
@@ -70,6 +71,77 @@ def _seed(db_session) -> None:
     db_session.commit()
 
 
+def _seed_box_score(db_session) -> None:
+    game = db_session.scalar(select(Game).where(Game.nba_game_id == "G1"))
+    alpha = db_session.scalar(select(Team).where(Team.abbr == "AAA"))
+    beta = db_session.scalar(select(Team).where(Team.abbr == "BBB"))
+    db_session.add_all(
+        [
+            PlayerGameStat(
+                game_id=game.id,
+                team_id=alpha.id,
+                player_name="A. Guard",
+                nba_player_id=900001,
+                minutes=34.5,
+                points=22,
+                rebounds=5,
+                assists=4,
+                steals=2,
+                blocks=1,
+                turnovers=3,
+                personal_fouls=2,
+                fg_made=8,
+                fg_att=15,
+                fg3_made=3,
+                fg3_att=7,
+                ft_made=3,
+                ft_att=4,
+            ),
+            PlayerGameStat(
+                game_id=game.id,
+                team_id=alpha.id,
+                player_name="Bench Guard",
+                nba_player_id=900002,
+                minutes=0,
+                points=0,
+                rebounds=0,
+                assists=0,
+                steals=0,
+                blocks=0,
+                turnovers=0,
+                personal_fouls=0,
+                fg_made=0,
+                fg_att=0,
+                fg3_made=0,
+                fg3_att=0,
+                ft_made=0,
+                ft_att=0,
+            ),
+            PlayerGameStat(
+                game_id=game.id,
+                team_id=beta.id,
+                player_name="B. Wing",
+                nba_player_id=900003,
+                minutes=31.2,
+                points=18,
+                rebounds=7,
+                assists=2,
+                steals=1,
+                blocks=0,
+                turnovers=1,
+                personal_fouls=3,
+                fg_made=7,
+                fg_att=14,
+                fg3_made=2,
+                fg3_att=5,
+                ft_made=2,
+                ft_att=2,
+            ),
+        ]
+    )
+    db_session.commit()
+
+
 def test_games_pagination_returns_total_header(client, db_session) -> None:
     _seed(db_session)
 
@@ -103,6 +175,47 @@ def test_games_total_respects_filters(client, db_session) -> None:
     assert unknown.status_code == 200
     assert unknown.json() == []
     assert unknown.headers["X-Total-Count"] == "0"
+
+
+def test_game_detail_returns_player_box_score(client, db_session) -> None:
+    _seed(db_session)
+    _seed_box_score(db_session)
+
+    r = client.get("/api/v1/games/G1")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["home_team"] == "AAA"
+    assert body["home_name"] == "Alpha"
+    assert body["away_name"] == "Beta"
+    assert body["box_score"] is not None
+
+    home = body["box_score"]["home"]
+    assert [p["name"] for p in home] == ["A. Guard", "Bench Guard"]
+    assert home[0]["did_play"] is True
+    assert home[0]["pra"] == 31
+    assert home[0]["fg3_made"] == 3
+    assert home[1]["did_play"] is False
+    assert home[1]["pra"] is None
+
+    away = body["box_score"]["away"]
+    assert [p["name"] for p in away] == ["B. Wing"]
+    assert away[0]["pra"] == 27
+
+
+def test_game_detail_scheduled_has_no_box_score(client, db_session) -> None:
+    _seed(db_session)
+
+    r = client.get("/api/v1/games/G4")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "scheduled"
+    assert body["box_score"] is None
+
+
+def test_game_detail_unknown_game_is_a_clean_404(client) -> None:
+    r = client.get("/api/v1/games/DOES-NOT-EXIST")
+    assert r.status_code == 404
+    assert r.json()["detail"]["code"] == "game_not_found"
 
 
 def test_team_detail_defaults_to_latest_season(client, db_session) -> None:

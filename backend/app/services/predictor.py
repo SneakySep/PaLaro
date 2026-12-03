@@ -110,7 +110,8 @@ def predict(request: PredictRequest) -> PredictionResponse:
     """Produce a :class:`PredictionResponse` for a single game request."""
     artifact = get_artifact()
     frame = aligned_feature_frame(request.features, artifact.feature_columns)
-    prob = float(artifact.model.predict_proba(frame)[0, 1])
+    raw_prob = float(artifact.model.predict_proba(frame)[0, 1])
+    prob = artifact.calibrate_probability(raw_prob)
     logger.info(
         "prediction game=%s %s vs %s prob=%.4f model=%s",
         request.game_id,

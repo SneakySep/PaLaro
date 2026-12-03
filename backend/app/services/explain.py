@@ -106,8 +106,9 @@ def explain(
         if delta == 0.0:
             continue
         # Probability with this feature's contribution removed, versus the full
-        # prediction. This is the honest per-feature effect in probability space.
-        without = _sigmoid(margin - delta)
+        # prediction. Both sides go through the artifact's calibration so the
+        # impact stays in the same probability space as the served number.
+        without = artifact.calibrate_probability(_sigmoid(margin - delta))
         impact = proba - without
         label, group = FEATURE_LABELS.get(name, (name.replace("_", " "), "other"))
         out.append(

@@ -1,16 +1,18 @@
 from __future__ import annotations
 
+import math
 from datetime import date
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.api.deps import enforce_archive_scope, get_current_user
 from app.db.session import get_db
-from app.models import Game, Team
+from app.models import Game, PlayerGameStat, Team
 from app.models.auth import User
+from app.services.player_directory import resolve_names
 
 router = APIRouter()
 
@@ -26,9 +28,91 @@ class GameOut(BaseModel):
     season: int | None = None
 
 
+class GameBoxPlayer(BaseModel):
+    """One player's line from a completed game's box score."""
+
+    player_id: int
+    name: str
+    did_play: bool
+    minutes: float | None = None
+    points: int | None = None
+    rebounds: int | None = None
+    assists: int | None = None
+    steals: int | None = None
+    blocks: int | None = None
+    turnovers: int | None = None
+    personal_fouls: int | None = None
+    fg_made: int | None = None
+    fg_att: int | None = None
+    fg3_made: int | None = None
+    fg3_att: int | None = None
+    ft_made: int | None = None
+    ft_att: int | None = None
+    pra: int | None = None
+
+
+class GameBoxScore(BaseModel):
+    home: list[GameBoxPlayer]
+    away: list[GameBoxPlayer]
+
+
+class GameDetail(GameOut):
+    """A game plus its player box score when one has been ingested."""
+
+    home_name: str
+    away_name: str
+    box_score: GameBoxScore | None = None
+
+
 class SeasonOut(BaseModel):
     season: int
     games: int
+
+
+def _player_line(stat: PlayerGameStat, name: str) -> GameBoxPlayer:
+    minutes = (
+        float(stat.minutes)
+        if stat.minutes is not None and math.isfinite(float(stat.minutes))
+        else None
+    )
+    did_play = (minutes or 0) > 0
+    return GameBoxPlayer(
+        player_id=stat.nba_player_id,
+        name=name,
+        did_play=did_play,
+        minutes=minutes,
+        points=stat.points,
+        rebounds=stat.rebounds,
+        assists=stat.assists,
+        steals=stat.steals,
+        blocks=stat.blocks,
+        turnovers=stat.turnovers,
+        personal_fouls=stat.personal_fouls,
+        fg_made=stat.fg_made,
+        fg_att=stat.fg_att,
+        fg3_made=stat.fg3_made,
+        fg3_att=stat.fg3_att,
+        ft_made=stat.ft_made,
+        ft_att=stat.ft_att,
+        pra=(
+            int((stat.points or 0) + (stat.rebounds or 0) + (stat.assists or 0))
+            if did_play
+            else None
+        ),
+    )
+
+
+def _sort_player_lines(lines: list[GameBoxPlayer]) -> list[GameBoxPlayer]:
+    """Played players first, then by minutes, points, and name."""
+    return sorted(
+        lines,
+        key=lambda line: (
+            not line.did_play,
+            -(line.minutes or 0.0),
+            -(line.points or 0),
+            line.name,
+        ),
+    )
 
 
 @router.get("/games", response_model=list[GameOut])
@@ -100,6 +184,70 @@ def list_games(
         )
         for g in games
     ]
+
+
+@router.get("/games/{game_id}", response_model=GameDetail)
+def get_game_detail(
+    game_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> GameDetail:
+    """Return one game and, for completed games, its player box score.
+
+    Box scores are only available after the live sync has ingested the final
+    player lines; scheduled games return ``box_score: null``. Archive limits
+    apply exactly as they do to the games list.
+    """
+    game = db.execute(
+        select(Game)
+        .options(
+            joinedload(Game.home_team),
+            joinedload(Game.away_team),
+            selectinload(Game.player_stats),
+        )
+        .where(Game.nba_game_id == game_id)
+    ).scalar_one_or_none()
+    if game is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "game_not_found", "message": "Game not found."},
+        )
+    enforce_archive_scope(db, user, season=game.season)
+
+    stats = game.player_stats
+    names = resolve_names(
+        [stat.nba_player_id for stat in stats],
+        {stat.nba_player_id: stat.player_name for stat in stats},
+    )
+    home = _sort_player_lines(
+        [
+            _player_line(stat, names[stat.nba_player_id])
+            for stat in stats
+            if stat.team_id == game.home_team_id
+        ]
+    )
+    away = _sort_player_lines(
+        [
+            _player_line(stat, names[stat.nba_player_id])
+            for stat in stats
+            if stat.team_id == game.away_team_id
+        ]
+    )
+    box_score = GameBoxScore(home=home, away=away) if stats else None
+
+    return GameDetail(
+        game_id=game.nba_game_id,
+        date=game.game_date.isoformat(),
+        home_team=game.home_team.abbr,
+        away_team=game.away_team.abbr,
+        home_points=game.home_points,
+        away_points=game.away_points,
+        status=game.status,
+        season=game.season,
+        home_name=game.home_team.name,
+        away_name=game.away_team.name,
+        box_score=box_score,
+    )
 
 
 @router.get("/seasons", response_model=list[SeasonOut])

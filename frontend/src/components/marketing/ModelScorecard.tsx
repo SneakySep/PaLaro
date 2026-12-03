@@ -15,6 +15,12 @@ export function ModelScorecard() {
     staleTime: 10 * 60_000,
   });
   const model = modelQuery.data;
+  const dataThrough = model?.trained_through
+    ? new Date(`${model.trained_through}T12:00:00Z`).toLocaleDateString(
+        "en-US",
+        { month: "short", day: "numeric", year: "numeric" }
+      )
+    : null;
 
   return (
     <div className="grid gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-4">
@@ -40,7 +46,11 @@ export function ModelScorecard() {
         {
           label: "Features",
           value: model?.n_features != null ? String(model.n_features) : "—",
-          hint: model?.version ? `v${model.version}` : "Model version",
+          hint: dataThrough
+            ? `Data through ${dataThrough}`
+            : model?.version
+              ? `v${model.version}`
+              : "Model version",
         },
       ].map((item) => (
         <div key={item.label} className="bg-surface px-4 py-4">

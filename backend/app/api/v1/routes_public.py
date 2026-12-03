@@ -114,10 +114,14 @@ def public_model() -> dict:
         "accuracy": metrics.get("accuracy"),
         "log_loss": metrics.get("log_loss"),
         "roc_auc": metrics.get("roc_auc"),
+        "brier": metrics.get("brier"),
+        "calibration_error": metrics.get("calibration_error"),
+        "trained_through": artifact.trained_through,
         "n_features": len(artifact.feature_columns),
         "note": (
-            "Metrics come from a chronological hold-out split at training "
-            "time. They describe the model, not any individual game."
+            "Metrics come from an untouched chronological hold-out split at "
+            "training time; probabilities are calibrated out of sample. They "
+            "describe the model, not any individual game."
         ),
     }
 

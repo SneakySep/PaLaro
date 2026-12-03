@@ -15,8 +15,13 @@ class ModelMetrics(BaseModel):
     accuracy: float | None = None
     log_loss: float | None = None
     roc_auc: float | None = None
+    brier: float | None = None
+    calibration_error: float | None = None
+    calibration_slope: float | None = None
+    calibration_intercept: float | None = None
     n_features: int
     trained_at: str | None = None
+    trained_through: str | None = None
 
 
 @router.get("/model/metrics", response_model=ModelMetrics)
@@ -38,6 +43,11 @@ def model_metrics() -> ModelMetrics:
         accuracy=metrics.get("accuracy"),
         log_loss=metrics.get("log_loss"),
         roc_auc=metrics.get("roc_auc"),
+        brier=metrics.get("brier"),
+        calibration_error=metrics.get("calibration_error"),
+        calibration_slope=artifact.calibration_slope,
+        calibration_intercept=artifact.calibration_intercept,
         n_features=len(artifact.feature_columns),
         trained_at=trained_at,
+        trained_through=artifact.trained_through,
     )

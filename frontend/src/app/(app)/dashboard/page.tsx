@@ -659,7 +659,7 @@ function HomeContent() {
                         <PredictionCard
                           key={p.game_id}
                           prediction={p}
-                          trainedAt={metricsQuery.data?.trained_at}
+                          trainedThrough={metricsQuery.data?.trained_through}
                         />
                       ))}
                     </div>

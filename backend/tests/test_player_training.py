@@ -212,6 +212,9 @@ def test_train_player_models_end_to_end(db_session, tmp_path) -> None:
     assert report.validation_season == 2024
     assert report.test_season == 2025
     assert report.n_train > 0 and report.n_validation > 0 and report.n_test > 0
+    assert report.refit_seasons == [2022, 2023, 2024, 2025]
+    assert report.n_refit > report.n_train
+    assert report.trained_through
     assert set(report.stats) == set(PROP_STATS)
     for metrics in (report.minutes, *report.stats.values()):
         assert np.isfinite(metrics["test"]["mae"])
@@ -223,6 +226,8 @@ def test_train_player_models_end_to_end(db_session, tmp_path) -> None:
     assert loaded.version == report.version
     assert loaded.feature_columns
     assert loaded.quantile_levels
+    assert loaded.trained_through == report.trained_through
+    assert loaded.refit_seasons == report.refit_seasons
     assert set(loaded.residual_quantiles) == set(PROP_STATS)
     assert np.asarray(loaded.correlation_matrix).shape == (4, 4)
     assert report.artifact_dir == str(artifact_dir)

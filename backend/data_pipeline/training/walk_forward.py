@@ -25,7 +25,7 @@ from sklearn.metrics import accuracy_score, log_loss, roc_auc_score
 
 from app.db.session import SessionLocal
 from data_pipeline.features.build import Dataset, build_dataset
-from data_pipeline.training.train import _coerce_dataset, _fit_xgb
+from data_pipeline.training.train import _coerce_dataset, _fit_with_inner_validation
 
 
 @dataclass
@@ -165,7 +165,9 @@ def walk_forward(
         if len(np.unique(y_train)) < 2:
             continue
 
-        model = _fit_xgb(X_train, y_train, X_test, y_test, params)
+        # Early stopping uses an inner slice of the training data. The test
+        # window is never shown to the model, so each fold stays honest.
+        model = _fit_with_inner_validation(X_train, y_train, params)
         proba = model.predict_proba(X_test)[:, 1]
         acc, ll, auc = _metrics(y_test, proba)
 
