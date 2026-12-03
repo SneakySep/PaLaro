@@ -14,6 +14,7 @@ import type {
   MarketSide,
   PlayerProps,
   PlayerSuggestion,
+  TeamSuggestion,
 } from "@/lib/types";
 import { formatPercent } from "@/lib/parlay";
 import { teamColor } from "@/lib/teamColors";
@@ -955,6 +956,57 @@ function MarketTable({
   );
 }
 
+function TeamLeans({ suggestions }: { suggestions: TeamSuggestion[] }) {
+  return (
+    <div className="mb-3">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h4 className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-muted">
+          Team leans
+        </h4>
+        <span className="text-[10px] text-muted">Top 2 by model edge</span>
+      </div>
+      {suggestions.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-line-strong bg-surface-muted/30 px-3 py-2.5 text-[10.5px] leading-relaxed text-muted">
+          No positive-EV team leans right now. The full market table is below.
+        </p>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {suggestions.map((suggestion) => (
+          <div
+            key={`${suggestion.market}-${suggestion.side}`}
+            className="rounded-lg border border-line bg-surface-muted/25 px-3 py-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[12px] font-semibold text-ink">
+                {suggestion.side_label}
+                <span className="ml-1.5 font-normal text-muted">
+                  {suggestion.label}
+                  {suggestion.line != null
+                    ? ` ${formatMarketLine(
+                        suggestion.line,
+                        suggestion.market !== "total"
+                      )}`
+                    : ""}
+                </span>
+              </p>
+              <span className="rounded-full border border-court/30 bg-court-soft px-2 py-0.5 text-[10px] font-bold text-court">
+                {formatEv(suggestion.ev)}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[10.5px] leading-relaxed text-muted">
+              {suggestion.reason}
+              {suggestion.bookmaker && suggestion.book_price != null
+                ? ` · ${suggestion.bookmaker} ${suggestion.book_price.toFixed(2)}`
+                : ""}
+            </p>
+          </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MarketLinesPanel({ markets }: { markets: GameMarkets }) {
   const books = useMemo(() => {
     const seen: string[] = [];
@@ -972,6 +1024,7 @@ function MarketLinesPanel({ markets }: { markets: GameMarkets }) {
 
   return (
     <div className="flex flex-col gap-2.5">
+      <TeamLeans suggestions={markets.team_suggestions ?? []} />
       {markets.groups.map((group) => (
         <MarketTable key={group.market} group={group} books={books} />
       ))}

@@ -69,10 +69,18 @@ const STEPS: Step[] = [
   {
     eyebrow: "Step 3 · Make it yours",
     title: "Find it in two keystrokes.",
-    body: "Use the top navigation for Games, Props, Teams, and the Archive. Press ⌘K or Ctrl K to jump straight to any franchise. Your plan, access window, and sessions live under Account.",
+    body: "Use the top navigation for Games, Props, Rankings, Teams, and the Archive. Press ⌘K or Ctrl K to jump straight to any franchise. Your plan, access window, and sessions live under Account.",
     extra: (
       <div className="flex flex-wrap gap-1.5">
-        {["Games", "Props", "Teams", "Archive", "⌘K search", "Account"].map(
+        {[
+          "Games",
+          "Props",
+          "Rankings",
+          "Teams",
+          "Archive",
+          "⌘K search",
+          "Account",
+        ].map(
           (label) => (
             <span
               key={label}

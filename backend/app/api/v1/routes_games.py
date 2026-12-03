@@ -5,7 +5,7 @@ import math
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -86,6 +86,19 @@ class MarketGroupOut(BaseModel):
     sides: list[MarketSideOut]
 
 
+class TeamSuggestionOut(BaseModel):
+    market: str
+    label: str
+    side: str
+    side_label: str
+    line: float | None = None
+    model_probability: float
+    book_price: float | None = None
+    bookmaker: str | None = None
+    ev: float | None = None
+    reason: str
+
+
 class GameMarkets(BaseModel):
     model_version: str
     trained_through: str | None = None
@@ -93,6 +106,7 @@ class GameMarkets(BaseModel):
     margin: float
     total: float
     groups: list[MarketGroupOut]
+    team_suggestions: list[TeamSuggestionOut] = Field(default_factory=list)
 
 
 class GameDetail(GameOut):

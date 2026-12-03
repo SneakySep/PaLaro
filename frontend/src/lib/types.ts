@@ -89,6 +89,19 @@ export interface MarketGroup {
   sides: MarketSide[];
 }
 
+export interface TeamSuggestion {
+  market: string;
+  label: string;
+  side: string;
+  side_label: string;
+  line: number | null;
+  model_probability: number;
+  book_price: number | null;
+  bookmaker: string | null;
+  ev: number | null;
+  reason: string;
+}
+
 export interface GameMarkets {
   model_version: string;
   trained_through: string | null;
@@ -96,6 +109,7 @@ export interface GameMarkets {
   margin: number;
   total: number;
   groups: MarketGroup[];
+  team_suggestions: TeamSuggestion[];
 }
 
 export interface GameDetail extends Game {
@@ -153,6 +167,43 @@ export interface TeamGame {
   margin: number | null;
 }
 
+export interface TeamRanking {
+  rank: number;
+  team_id: number;
+  abbr: string;
+  name: string;
+  city: string | null;
+  conference: string | null;
+  division: string | null;
+  season: number;
+  games: number;
+  wins: number;
+  losses: number;
+  win_pct: number;
+  games_back: number;
+  conference_rank: number | null;
+  division_rank: number | null;
+  points_for: number;
+  points_against: number;
+  point_diff: number;
+  off_rating: number;
+  def_rating: number;
+  net_rating: number;
+  pace: number;
+  efg_pct: number;
+  tov_pct: number;
+  ft_rate: number;
+  rebound_rate: number;
+  last10_wins: number;
+  last10_losses: number;
+  last10_net: number;
+  last10_margin: number;
+  streak: string | null;
+  sos: number;
+  power_score: number;
+  trend: number;
+}
+
 export interface TeamDetail {
   abbr: string;
   name: string;
@@ -168,6 +219,7 @@ export interface TeamDetail {
   streak: string | null;
   recent: TeamGame[];
   upcoming: TeamGame[];
+  ranking: TeamRanking | null;
 }
 
 /* ---------- Player props ---------- */

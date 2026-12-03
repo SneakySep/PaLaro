@@ -599,6 +599,22 @@ settled as a loss, which is stricter than a book voiding the leg and repricing,
 so a positive ROI here is a conservative result. Slates without stored lines are
 listed in the report instead of being silently skipped.
 
+### Team rankings and team leans
+
+The **Rankings** page blends season net rating, last-10 form, strength of
+schedule, and win rate into a 0–100 power score. It also shows standings,
+offensive/defensive ratings, pace, and four-factor stats (eFG%, turnover rate,
+free-throw rate, rebound rate). Team pages add the same ranking and advanced
+profile next to the existing record splits.
+
+`GET /api/v1/rankings?season=2026&conference=East` returns the table.
+`GET /api/v1/teams/{abbr}` includes the team's ranking row.
+
+Scheduled games also get **Team leans**: up to two moneyline/spread/total
+suggestions where the model edge is positive but modest, and the model and book
+agree on direction. Extreme disagreements are suppressed rather than presented
+as value. The full model-vs-book table remains visible below the leans.
+
 ### Team markets
 
 Team markets add model moneyline, point-spread, and totals projections beside
@@ -713,7 +729,8 @@ EV is a live model-vs-market comparison, not a proven return.
 | GET | `/api/v1/teams` | All known teams |
 | GET | `/api/v1/teams/{abbr}` | Team profile; defaults to the latest season. Use `?season=2023` or `?all_seasons=true` to change the scope |
 | GET | `/api/v1/games` | Games with optional `status`, `team`, `season`, `date_from`, `date_to`, `limit`, and `offset` filters |
-| GET | `/api/v1/games/{game_id}` | Game detail, box score for finals, and model/book market lines for scheduled games |
+| GET | `/api/v1/games/{game_id}` | Game detail, box score for finals, model/book market lines, and team leans for scheduled games |
+| GET | `/api/v1/rankings?season=2026&conference=East` | Power rankings, standings, and advanced team stats |
 | GET | `/api/v1/seasons` | Seasons present in the database, newest first, with game counts |
 | GET | `/api/v1/model/metrics` | Metrics and version metadata for the loaded model artifact |
 | GET | `/api/v1/predict/health` | Prediction-service health probe |
@@ -775,6 +792,7 @@ Makefile shortcuts: `make db-up`, `make backend-run`, `make frontend-run`, and
 14. TOTP admin 2FA, SMTP, public site, and production deployment ✅
 15. Team moneyline, spread, and total markets with model-vs-book lines ✅
 16. In-game player view, recent form, and model-lean suggestions ✅
+17. Power rankings, advanced team stats, and team-market leans ✅
 
 ## Prerequisites
 

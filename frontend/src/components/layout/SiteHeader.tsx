@@ -40,6 +40,11 @@ const NAV: NavItem[] = [
     label: "Teams",
     match: (pathname) => pathname.startsWith("/teams"),
   },
+  {
+    href: "/rankings",
+    label: "Rankings",
+    match: (pathname) => pathname.startsWith("/rankings"),
+  },
 ];
 
 function NavLinks({ mobile = false }: { mobile?: boolean }) {

@@ -16,6 +16,7 @@ from sqlalchemy import select
 from app.db.session import get_db
 from app.main import create_app
 from app.models import Game, PlayerGameStat, Team
+from app.services.rankings import reset_rankings_cache
 from tests.conftest import install_test_auth
 
 
@@ -283,6 +284,38 @@ def test_game_detail_unknown_game_is_a_clean_404(client) -> None:
     r = client.get("/api/v1/games/DOES-NOT-EXIST")
     assert r.status_code == 404
     assert r.json()["detail"]["code"] == "game_not_found"
+
+
+def test_rankings_endpoint_returns_power_table(client, db_session) -> None:
+    _seed(db_session)
+    reset_rankings_cache()
+
+    r = client.get("/api/v1/rankings", params={"season": 2023})
+    assert r.status_code == 200
+    rows = r.json()
+    assert len(rows) == 2
+    assert {row["abbr"] for row in rows} == {"AAA", "BBB"}
+    assert rows[0]["rank"] == 1
+    assert rows[0]["power_score"] >= rows[1]["power_score"]
+    assert "net_rating" in rows[0]
+    assert "power_score" in rows[0]
+
+    east = client.get(
+        "/api/v1/rankings", params={"season": 2023, "conference": "West"}
+    )
+    assert east.status_code == 200
+    assert all(row["conference"] == "West" for row in east.json())
+
+
+def test_team_detail_includes_ranking(client, db_session) -> None:
+    _seed(db_session)
+    reset_rankings_cache()
+
+    r = client.get("/api/v1/teams/AAA", params={"season": 2023})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ranking"]["abbr"] == "AAA"
+    assert body["ranking"]["rank"] >= 1
 
 
 def test_team_detail_defaults_to_latest_season(client, db_session) -> None:

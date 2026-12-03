@@ -153,6 +153,65 @@ def _side_payload(
     }
 
 
+def _team_suggestions(groups: list[dict]) -> list[dict]:
+    """Pick up to two positive-EV team leans, one per market."""
+    candidates: list[dict] = []
+    for group in groups:
+        market = group["market"]
+        best_for_market: dict | None = None
+        for side in group["sides"]:
+            best = side.get("best")
+            probability = side.get("model_probability")
+            if best is None or probability is None:
+                continue
+            low, high = (
+                (0.30, 0.75) if market == "moneyline" else (0.52, 0.85)
+            )
+            if not low <= probability <= high:
+                continue
+            ev = best.get("ev") or 0.0
+            # The margin/total models are noisy. Keep only modest edges where
+            # the model and the market at least agree on the direction.
+            if ev < 0.02 or ev > 0.15:
+                continue
+            if market == "moneyline":
+                implied = best.get("implied_probability")
+                if implied is None or (probability >= 0.5) != (implied >= 0.5):
+                    continue
+            else:
+                model_line = side.get("model_line")
+                book_line = best.get("line")
+                if model_line is None or book_line is None:
+                    continue
+                if market == "spread" and model_line * book_line < 0:
+                    continue
+                if market == "total" and abs(model_line - book_line) > 6.0:
+                    continue
+            suggestion = {
+                "market": market,
+                "label": group["label"],
+                "side": side["side"],
+                "side_label": side["label"],
+                "line": best.get("line"),
+                "model_probability": probability,
+                "book_price": best.get("price"),
+                "bookmaker": best.get("sportsbook"),
+                "ev": best.get("ev"),
+                "reason": (
+                    f"Model {probability:.1%} {side['label']} vs book "
+                    f"{best.get('implied_probability', 0.0):.1%} implied"
+                ),
+            }
+            if best_for_market is None or (suggestion["ev"] or 0) > (
+                best_for_market["ev"] or 0
+            ):
+                best_for_market = suggestion
+        if best_for_market is not None:
+            candidates.append(best_for_market)
+    candidates.sort(key=lambda item: (-(item["ev"] or 0.0), item["label"]))
+    return candidates[:2]
+
+
 def build_game_markets(session: Session, game: Game) -> dict | None:
     """Return model lines plus book quotes, or ``None`` when not ready."""
     try:
@@ -303,6 +362,7 @@ def build_game_markets(session: Session, game: Game) -> dict | None:
         "margin": round(margin, 2),
         "total": round(total, 2),
         "groups": groups,
+        "team_suggestions": _team_suggestions(groups),
     }
 
 

@@ -33,6 +33,7 @@ import type {
   Season,
   Team,
   TeamDetail,
+  TeamRanking,
   TwoFactorChallenge,
   TwoFactorSetup,
   UpcomingPrediction,
@@ -214,6 +215,19 @@ export async function getTeamDetail(
   const qs = params.toString();
   return apiJson<TeamDetail>(
     `/api/v1/teams/${encodeURIComponent(abbr)}${qs ? `?${qs}` : ""}`
+  );
+}
+
+export async function getRankings(
+  season?: number,
+  conference?: "East" | "West"
+): Promise<TeamRanking[]> {
+  const params = new URLSearchParams();
+  if (season != null) params.set("season", String(season));
+  if (conference) params.set("conference", conference);
+  const qs = params.toString();
+  return apiJson<TeamRanking[]>(
+    `/api/v1/rankings${qs ? `?${qs}` : ""}`
   );
 }
 

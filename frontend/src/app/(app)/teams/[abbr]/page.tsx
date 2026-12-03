@@ -315,6 +315,131 @@ function TeamDetailView({
           <StatCell label="Last 10" bucket={data.last10} accent={color.primary} />
         </section>
 
+        {data.ranking && (
+          <section
+            aria-label="Power ranking"
+            className="mt-4 overflow-hidden rounded-2xl border border-line bg-surface shadow-[var(--panel-shadow)]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+              <div>
+                <p className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+                  Power ranking
+                </p>
+                <p className="mt-0.5 text-[11px] text-muted">
+                  Net rating, recent form, schedule strength, and win rate.
+                </p>
+              </div>
+              <p className="stat-value text-[26px] text-ink">
+                #{data.ranking.rank}
+                <span className="ml-1 font-sans text-[10px] font-medium text-muted">
+                  of 30
+                </span>
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-px bg-line sm:grid-cols-3 lg:grid-cols-6">
+              {[
+                {
+                  label: "Power",
+                  value: data.ranking.power_score.toFixed(1),
+                },
+                {
+                  label: "Net rating",
+                  value: `${
+                    data.ranking.net_rating > 0 ? "+" : ""
+                  }${data.ranking.net_rating.toFixed(1)}`,
+                },
+                {
+                  label: "Off / Def",
+                  value: `${data.ranking.off_rating.toFixed(
+                    1
+                  )} / ${data.ranking.def_rating.toFixed(1)}`,
+                },
+                {
+                  label: "Pace",
+                  value: data.ranking.pace.toFixed(1),
+                },
+                {
+                  label: "Last 10",
+                  value: `${data.ranking.last10_wins}–${data.ranking.last10_losses}`,
+                },
+                {
+                  label: "Trend",
+                  value:
+                    data.ranking.trend > 0
+                      ? `Up ${data.ranking.trend}`
+                      : data.ranking.trend < 0
+                        ? `Down ${Math.abs(data.ranking.trend)}`
+                        : "Steady",
+                },
+              ].map((item) => (
+                <div key={item.label} className="bg-surface px-4 py-3">
+                  <p className="text-[8.5px] font-bold uppercase tracking-[0.12em] text-muted">
+                    {item.label}
+                  </p>
+                  <p className="stat-value mt-1.5 text-[15px] text-ink">
+                    {item.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {data.ranking && (
+          <section
+            aria-label="Advanced team profile"
+            className="mt-4 overflow-hidden rounded-2xl border border-line bg-surface shadow-[var(--panel-shadow)]"
+          >
+            <div className="border-b border-line px-4 py-3">
+              <p className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+                Advanced profile
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-px bg-line sm:grid-cols-3 lg:grid-cols-6">
+              {[
+                {
+                  label: "eFG%",
+                  value: `${(data.ranking.efg_pct * 100).toFixed(1)}%`,
+                },
+                {
+                  label: "TOV%",
+                  value: `${(data.ranking.tov_pct * 100).toFixed(1)}%`,
+                },
+                {
+                  label: "FT rate",
+                  value: data.ranking.ft_rate.toFixed(2),
+                },
+                {
+                  label: "REB rate",
+                  value: `${(data.ranking.rebound_rate * 100).toFixed(1)}%`,
+                },
+                {
+                  label: "SOS",
+                  value: `${
+                    data.ranking.sos > 0 ? "+" : ""
+                  }${data.ranking.sos.toFixed(1)}`,
+                },
+                {
+                  label: "Conf rank",
+                  value:
+                    data.ranking.conference_rank != null
+                      ? `#${data.ranking.conference_rank}`
+                      : "—",
+                },
+              ].map((item) => (
+                <div key={item.label} className="bg-surface px-4 py-3">
+                  <p className="text-[8.5px] font-bold uppercase tracking-[0.12em] text-muted">
+                    {item.label}
+                  </p>
+                  <p className="stat-value mt-1.5 text-[15px] text-ink">
+                    {item.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         <div className="mt-6 grid gap-5 md:grid-cols-2">
           <section className="panel overflow-hidden">
             <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">

@@ -4,7 +4,11 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
-function Icon({ name }: { name: "games" | "props" | "teams" | "account" }) {
+function Icon({
+  name,
+}: {
+  name: "games" | "props" | "teams" | "rankings" | "account";
+}) {
   const common = {
     width: 19,
     height: 19,
@@ -43,6 +47,14 @@ function Icon({ name }: { name: "games" | "props" | "teams" | "account" }) {
       </svg>
     );
   }
+  if (name === "rankings") {
+    return (
+      <svg {...common}>
+        <path d="M4 20V12M10 20V7M16 20V10M22 20H2" />
+        <path d="M4 9l6-5 6 3 4-5" />
+      </svg>
+    );
+  }
   return (
     <svg {...common}>
       <circle cx="12" cy="8" r="3.5" />
@@ -64,6 +76,12 @@ const ITEMS = [
     icon: "props" as const,
     tab: "props",
   },
+  {
+    href: "/rankings",
+    label: "Rankings",
+    icon: "rankings" as const,
+    tab: null,
+  },
   { href: "/teams", label: "Teams", icon: "teams" as const, tab: null },
   {
     href: "/account",
@@ -83,12 +101,14 @@ function TabBar() {
       aria-label="Primary mobile"
       className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden"
     >
-      <ul className="grid grid-cols-4">
+      <ul className="grid grid-cols-5">
         {ITEMS.map((item) => {
           const active =
             item.href === "/teams"
               ? pathname.startsWith("/teams")
-              : item.href === "/account"
+              : item.href === "/rankings"
+                ? pathname.startsWith("/rankings")
+                : item.href === "/account"
                 ? pathname === "/account"
                 : item.href === "/dashboard"
                   ? pathname.startsWith("/dashboard") && !tab

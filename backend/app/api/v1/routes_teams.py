@@ -9,6 +9,7 @@ from app.api.deps import enforce_archive_scope, get_current_user
 from app.db.session import get_db
 from app.models import Game, Team
 from app.models.auth import User
+from app.services.rankings import build_rankings
 
 router = APIRouter()
 
@@ -44,6 +45,43 @@ class FormBucket(BaseModel):
     margin: float
 
 
+class TeamRankingOut(BaseModel):
+    rank: int
+    team_id: int
+    abbr: str
+    name: str
+    city: str | None
+    conference: str | None
+    division: str | None
+    season: int
+    games: int
+    wins: int
+    losses: int
+    win_pct: float
+    games_back: float
+    conference_rank: int | None = None
+    division_rank: int | None = None
+    points_for: float
+    points_against: float
+    point_diff: float
+    off_rating: float
+    def_rating: float
+    net_rating: float
+    pace: float
+    efg_pct: float
+    tov_pct: float
+    ft_rate: float
+    rebound_rate: float
+    last10_wins: int
+    last10_losses: int
+    last10_net: float
+    last10_margin: float
+    streak: str | None = None
+    sos: float
+    power_score: float
+    trend: int
+
+
 class TeamDetail(BaseModel):
     abbr: str
     name: str
@@ -64,6 +102,7 @@ class TeamDetail(BaseModel):
     streak: str | None
     recent: list[TeamGameOut]
     upcoming: list[TeamGameOut]
+    ranking: TeamRankingOut | None = None
 
 
 def _bucket(rows: list[dict]) -> FormBucket:
@@ -108,6 +147,32 @@ def list_teams(db: Session = Depends(get_db)) -> list[TeamOut]:
     """Return all known teams from the database."""
     teams = db.execute(select(Team).order_by(Team.abbr)).scalars().all()
     return [TeamOut(id=t.id, abbr=t.abbr, name=t.name) for t in teams]
+
+
+@router.get("/rankings", response_model=list[TeamRankingOut])
+def team_rankings(
+    season: int | None = Query(
+        default=None,
+        description="Season start year; defaults to the latest final season",
+    ),
+    conference: str | None = Query(
+        default=None,
+        description="Filter to East or West",
+    ),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> list[TeamRankingOut]:
+    """Power rankings and advanced team stats for a season."""
+    enforce_archive_scope(db, user, season=season)
+    rows = build_rankings(db, season=season)
+    if conference:
+        wanted = conference.strip().casefold()
+        rows = [
+            row
+            for row in rows
+            if (row.get("conference") or "").casefold() == wanted
+        ]
+    return rows
 
 
 @router.get("/teams/{abbr}", response_model=TeamDetail)
@@ -204,6 +269,16 @@ def team_detail(
     upcoming = [r for r in rows if r["game"].status == "scheduled"]
     # Upcoming should read soonest-first; the query is newest-first.
     upcoming.sort(key=lambda r: r["game"].game_date)
+    ranking = None
+    if season is not None:
+        ranking = next(
+            (
+                row
+                for row in build_rankings(db, season=season)
+                if row["abbr"] == team.abbr
+            ),
+            None,
+        )
 
     return TeamDetail(
         abbr=team.abbr,
@@ -220,4 +295,5 @@ def team_detail(
         streak=_streak(played),
         recent=[to_out(r) for r in played[:10]],
         upcoming=[to_out(r) for r in upcoming[:5]],
+        ranking=ranking,
     )
