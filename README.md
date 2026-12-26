@@ -325,9 +325,13 @@ The prediction endpoints return `503` until a trained artifact exists under
 > column (`personId`, `turnovers`, `reboundsTotal`).
 
 > **Serving needs current form.** `/predict/upcoming` derives each team's recent
-> form from its last final game. If that game is older than `MAX_REST_DAYS`
-> (30), the game is skipped rather than scored on stale features — run the
-> scoreboard sync and ingest the current season before expecting predictions.
+> form from its last final game using the rolling window persisted in the model
+> artifact. If that game is older than `MAX_REST_DAYS` (30), or a core feature
+> is missing, the game is skipped rather than scored on stale features — run
+> the scoreboard sync and ingest the current season before expecting
+> predictions. Missing optional box-score metrics are passed through as NaN
+> (XGBoost handles missing values) so one incomplete box sync does not hide a
+> game.
 
 ## Evaluation
 
@@ -340,26 +344,34 @@ forward.
 python -m data_pipeline.training.walk_forward --season 2023 --season 2024 --season 2025 --season 2026 --folds 5
 ```
 
-Each fold reports accuracy, log-loss, ROC AUC, and the always-pick-home
-baseline, so the spread across folds and the edge over baseline are both
-visible. Reported results on four seasons (5 folds, 1,956 test games):
+Each fold reports accuracy, log-loss, ROC AUC, Brier score, expected calibration
+error, and the always-pick-home baseline, so the spread across folds and the
+edge over baseline are both visible. Each fold is calibrated the same way the
+served model is: Platt scaling is fitted on chronological out-of-fold
+predictions inside that fold's training window and applied to the untouched
+test window. Reported results on four seasons (5 folds, 1,966 test games):
 
 | Metric | Value |
 | --- | --- |
-| Accuracy | 0.623 ± 0.029 |
-| ROC AUC | 0.668 ± 0.047 |
-| Log loss | 0.651 |
-| Baseline (always pick home) | 0.546 |
-| Edge over baseline | +7.7 points |
+| Accuracy | 0.627 ± 0.041 |
+| ROC AUC | 0.668 ± 0.057 |
+| Log loss | 0.644 |
+| Brier score | 0.226 ± 0.014 |
+| Expected calibration error | 0.034 |
+| Baseline (always pick home) | 0.545 |
+| Edge over baseline | +8.1 points |
 
-The production trainer uses a chronological 80/20 split, carves an inner
-early-stop slice and a separate calibration slice from the training period,
-and never shows the test set to the model. On the December 2026 refit the
-untouched 782-game holdout scored `0.639` accuracy, `0.644` log loss, `0.671`
-ROC AUC, `0.226` Brier, and `0.025` expected calibration error; the fitted Platt
-slope/intercept (`0.709` / `0.068`) are persisted in the artifact and applied at
-serving. The shipped model is then refit on all 3,911 games through
-`2026-11-30`, and `/model/metrics` exposes that cutoff.
+The production trainer uses a chronological 80/20 split, early-stops on an inner
+slice, and fits Platt scaling on chronological out-of-fold predictions from the
+training period — the same model configuration that is served — so the
+untouched test set is only used for evaluation. On the December 2026 refit the
+untouched 786-game holdout scored `0.632` accuracy, `0.638` log loss, `0.687`
+ROC AUC, `0.224` Brier, and `0.044` expected calibration error; the fitted Platt
+slope/intercept (`1.111` / `-0.026`) are persisted in the artifact and applied at
+serving. The shipped model is then refit on all 3,931 games through
+`2026-12-02`, and `/model/metrics` exposes that cutoff. The feature window used
+at training time is persisted too, and `/predict/upcoming` uses it (there is no
+window override query parameter).
 
 Predictions are point estimates. There is deliberately no confidence interval
 on the response: the previous Wilson band was computed from a single sample and
@@ -644,11 +656,17 @@ date,home_team,away_team,market,side,line,price,sportsbook,captured_at
 2026-12-04,BOS,NYK,total,over,221.5,1.90,1xBet,2026-12-03T17:00:00Z
 ```
 
-The December 2026 refit scored a **12.33** margin MAE (baseline 13.80,
-+10.7% skill, R² 0.135) and a **15.47** total MAE (baseline 15.82,
-+2.2% skill, R² 0.050) on its untouched chronological holdout. The model is
+The December 2026 refit scored a **12.60** margin MAE (baseline 13.80,
++8.7% skill, R² 0.123) and a **15.13** total MAE (baseline 15.83,
++4.4% skill, R² 0.084) on its untouched chronological holdout. The model is
 directionally useful but noisy; the UI shows the disagreement rather than a
 guaranteed edge.
+
+The moneyline probability on the game card and in the market table is the same
+blend of the win classifier and the margin regressor, and the spread is centred
+on that blend's effective margin, so the win card, moneyline, and spread cannot
+disagree with each other. When the win classifier is unavailable the margin
+model's residual distribution supplies the probability directly.
 
 `GET /api/v1/games/{game_id}` includes a `markets` block for scheduled games
 with model lines, per-book quotes, implied probabilities, and EV. The block is

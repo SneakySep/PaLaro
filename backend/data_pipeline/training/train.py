@@ -4,9 +4,12 @@ The orchestrator that ties the pipeline together:
 
 1. Build the supervised :class:`Dataset` from the database.
 2. Split it chronologically (latest games held out as test).
-3. Fit an ``XGBClassifier`` with early stopping on that held-out split.
-4. Record accuracy / log-loss / ROC AUC + feature importances.
-5. Persist a versioned :class:`ModelArtifact`.
+3. Cross-fit inside the training period to get out-of-fold probabilities and
+   fit Platt scaling on them (same configuration as the served model, and the
+   test split is never touched).
+4. Fit the evaluation model on the training period and record accuracy /
+   log-loss / ROC AUC / Brier / ECE on the untouched test split.
+5. Refit the production model on all rows and persist the artifact.
 
 Run from ``backend/``::
 
@@ -34,7 +37,7 @@ from data_pipeline.training.calibration import (
     fit_platt,
 )
 from data_pipeline.training.model import ModelArtifact
-from data_pipeline.training.split import Split, split_by_time
+from data_pipeline.training.split import Split, contiguous_time_folds, split_by_time
 
 
 @dataclass
@@ -188,6 +191,44 @@ def _classification_metrics(
     return accuracy, ll, auc, brier, ece
 
 
+def calibration_fold_count(calibration_frac: float) -> int:
+    """Cross-fitting fold count implied by the calibration fraction.
+
+    A calibration fraction of 0.25 (one quarter held out) maps to 4 folds;
+    0.15 maps to 5 (capped for training speed). Each fold model sees the rest
+    of the training period, close to the data size the refit model sees.
+    """
+    return max(2, min(5, round(1.0 / calibration_frac)))
+
+
+def _cross_fit_classifier(
+    X: pd.DataFrame,
+    y: pd.Series,
+    params: dict | None,
+    n_folds: int,
+) -> tuple[np.ndarray, np.ndarray, int]:
+    """Raw out-of-fold probabilities from chronological K-fold models.
+
+    Returns ``(probabilities, outcomes, mean_fold_train_size)``. Folds whose
+    training slice lacks both classes are skipped; the caller falls back to a
+    single chronological calibration slice if none remain.
+    """
+    n = len(X)
+    oof = np.full(n, np.nan)
+    fold_sizes: list[int] = []
+    for train_idx, hold_idx in contiguous_time_folds(n, n_folds):
+        X_fold = X.iloc[train_idx]
+        y_fold = y.iloc[train_idx]
+        if X_fold.empty or len(np.unique(y_fold)) < 2:
+            continue
+        model = _fit_with_inner_validation(X_fold, y_fold, params)
+        oof[hold_idx] = model.predict_proba(X.iloc[hold_idx])[:, 1]
+        fold_sizes.append(len(X_fold))
+    mask = np.isfinite(oof)
+    mean_fit = round(float(np.mean(fold_sizes))) if fold_sizes else 0
+    return oof[mask], y.to_numpy()[mask], mean_fit
+
+
 def _importance(
     model: xgb.XGBClassifier, feature_columns: list[str]
 ) -> dict[str, float]:
@@ -214,12 +255,19 @@ def train_model(
     The evaluation protocol is chronological and leak-free:
 
     1. Hold out the latest ``test_frac`` of games as the untouched test set.
-    2. Carve a calibration slice from the end of the remaining training data.
-    3. Fit with early stopping on an inner slice of the fit segment.
-    4. Fit Platt scaling on the calibration slice.
-    5. Report accuracy, log loss, AUC, Brier, and ECE on the untouched test set.
-    6. Refit the production artifact on every available game.
+    2. Within the remaining training period, cross-fit chronological K-fold
+       models with the same configuration and fit Platt scaling on their
+       pooled out-of-fold probabilities.
+    3. Fit the evaluation model on the whole training period (early stopping on
+       an inner slice) and report accuracy, log loss, AUC, Brier, and ECE on the
+       untouched test set after applying the out-of-fold calibration.
+    4. Refit the production artifact on every available game, persisting the
+       feature window and calibration parameters with it.
+    5. If the dataset is too small for cross-fitting, fall back to carving a
+       single calibration slice from the end of the training period.
     """
+    if window < 1:
+        raise ValueError("window must be >= 1")
     dataset = build_dataset(session, seasons=seasons, window=window)
     if dataset.df.empty:
         raise ValueError("no game rows to train on — ingest/backfill data first")
@@ -240,27 +288,46 @@ def train_model(
     if split.X_train.empty or split.X_test.empty:
         raise ValueError("chronological split produced an empty train/test side")
 
-    # Carve the calibration slice from the end of the training period, keeping
-    # the test set completely untouched. A tiny dataset may not afford one.
-    n_calibration = round(len(split.X_train) * calibration_frac)
-    if n_calibration >= len(split.X_train) - 2:
-        n_calibration = max(0, len(split.X_train) - 2)
-    if n_calibration > 0:
-        X_fit = split.X_train.iloc[:-n_calibration]
-        y_fit = split.y_train.iloc[:-n_calibration]
-        X_calibration = split.X_train.iloc[-n_calibration:]
-        y_calibration = split.y_train.iloc[-n_calibration:]
+    # Calibrate on out-of-fold predictions from the same model configuration.
+    # Every training-period row is predicted by a model that did not see it,
+    # and the chronologically held-out test set stays completely untouched. A
+    # calibration fitted on a single smaller skeleton model systematically
+    # over-shrinks the refit model that is actually served.
+    n_folds = calibration_fold_count(calibration_frac)
+    oof_raw, oof_y, mean_fold_fit = _cross_fit_classifier(
+        split.X_train, split.y_train, params, n_folds
+    )
+    if len(oof_raw) > 0:
+        slope, intercept = fit_platt(oof_raw, oof_y)
+        n_calibration = len(oof_raw)
+        n_fit = mean_fold_fit
+        evaluation_model = _fit_with_inner_validation(
+            split.X_train, split.y_train, params
+        )
     else:
-        X_fit, y_fit = split.X_train, split.y_train
-        X_calibration = split.X_train.iloc[0:0]
-        y_calibration = split.y_train.iloc[0:0]
-
-    evaluation_model = _fit_with_inner_validation(X_fit, y_fit, params)
-    if n_calibration > 0:
-        calibration_raw = evaluation_model.predict_proba(X_calibration)[:, 1]
-        slope, intercept = fit_platt(calibration_raw, y_calibration.to_numpy())
-    else:
-        slope, intercept = 1.0, 0.0
+        # Tiny history: fall back to a single chronological calibration slice.
+        n_slice = round(len(split.X_train) * calibration_frac)
+        if n_slice >= len(split.X_train) - 2:
+            n_slice = max(0, len(split.X_train) - 2)
+        if n_slice > 0:
+            X_fit = split.X_train.iloc[:-n_slice]
+            y_fit = split.y_train.iloc[:-n_slice]
+            X_calibration = split.X_train.iloc[-n_slice:]
+            y_calibration = split.y_train.iloc[-n_slice:]
+        else:
+            X_fit, y_fit = split.X_train, split.y_train
+            X_calibration = split.X_train.iloc[0:0]
+            y_calibration = split.y_train.iloc[0:0]
+        evaluation_model = _fit_with_inner_validation(X_fit, y_fit, params)
+        if len(X_calibration) > 0:
+            calibration_raw = evaluation_model.predict_proba(X_calibration)[:, 1]
+            slope, intercept = fit_platt(
+                calibration_raw, y_calibration.to_numpy()
+            )
+        else:
+            slope, intercept = 1.0, 0.0
+        n_calibration = len(X_calibration)
+        n_fit = len(X_fit)
 
     test_raw = evaluation_model.predict_proba(split.X_test)[:, 1]
     test_proba = np.asarray(apply_platt(test_raw, slope, intercept))
@@ -303,7 +370,7 @@ def train_model(
         calibration_slope=slope,
         calibration_intercept=intercept,
         trained_through=trained_through,
-        n_fit=len(X_fit),
+        n_fit=n_fit,
         n_calibration=n_calibration,
         n_refit=len(dataset.df),
     )
@@ -322,7 +389,7 @@ def train_model(
             "calibration_intercept": intercept,
             "trained_through": trained_through,
             "n_train": len(split.X_train),
-            "n_fit": len(X_fit),
+            "n_fit": n_fit,
             "n_calibration": n_calibration,
             "n_test": len(split.X_test),
             "n_refit": len(dataset.df),
@@ -330,6 +397,7 @@ def train_model(
         calibration_slope=slope,
         calibration_intercept=intercept,
         trained_through=trained_through,
+        window=window,
     )
     artifact.save()
     return report
@@ -344,7 +412,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--test-frac", type=float, default=0.2,
                         help="Chronological held-out fraction for evaluation")
     parser.add_argument("--calibration-frac", type=float, default=0.25,
-                        help="Fraction of the training period used for Platt scaling")
+                        help="Target hold-out fraction per out-of-fold calibration fold")
     return parser
 
 

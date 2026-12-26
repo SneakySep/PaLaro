@@ -84,7 +84,7 @@ export function ExplanationPanel({
                     <li key={c.feature} className="flex items-center gap-2.5">
                       <span
                         className="w-[44%] shrink-0 truncate text-[11px] text-muted"
-                        title={`${c.label} = ${c.value}`}
+                        title={`${c.label} = ${c.value ?? "—"}`}
                       >
                         {c.label}
                       </span>

@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import require_feature
+from app.core.timeutil import eastern_today
 from app.db.session import get_db
 from app.models import Game
 from app.models.auth import User
@@ -78,7 +79,7 @@ def export_slate(
         for row in predictions
     ]
     return _csv_response(
-        f"palaro-slate-{date.today().isoformat()}.csv",
+        f"palaro-slate-{eastern_today().isoformat()}.csv",
         [
             "game_id",
             "game_date",

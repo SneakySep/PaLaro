@@ -29,6 +29,30 @@ class Split:
     test_dates: pd.Series
 
 
+def contiguous_time_folds(
+    n_rows: int, n_folds: int = 5
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Chronological K-fold train/hold-out index pairs for cross-fitting.
+
+    Rows are assumed sorted by date. Each fold holds out one contiguous block
+    and trains on every other block, so every row gets an out-of-fold
+    prediction from a model with the same configuration. Used to calibrate the
+    served model without ever touching the final chronological test split.
+    """
+    if n_rows < 4:
+        return []
+    k = max(2, min(int(n_folds), n_rows // 4))
+    all_rows = np.arange(n_rows)
+    folds: list[tuple[np.ndarray, np.ndarray]] = []
+    for holdout_block in np.array_split(all_rows, k):
+        if len(holdout_block) == 0:
+            continue
+        keep = np.ones(n_rows, dtype=bool)
+        keep[holdout_block] = False
+        folds.append((all_rows[keep], holdout_block))
+    return folds
+
+
 def split_by_time(dataset: Dataset, test_frac: float = 0.2) -> Split:
     """Return a leakage-free split where test is chronologically after train.
 

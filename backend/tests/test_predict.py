@@ -6,11 +6,16 @@ probability, and HTTP error mapping (400 missing feature, 503 no artifact).
 
 from __future__ import annotations
 
+import json
+import math
+import os
 from datetime import date, timedelta
+from pathlib import Path
 
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.core.config import settings
 from app.main import create_app
@@ -163,6 +168,82 @@ def test_predict_endpoint_missing_feature_400(trained_artifact) -> None:
     r = client.post("/api/v1/predict", json=payload)
     assert r.status_code == 400
     assert "missing required feature" in r.json()["detail"]
+
+
+def test_predict_request_accepts_nan_and_rejects_infinity() -> None:
+    request = PredictRequest(
+        game_id="G1",
+        home_team="AAA",
+        away_team="BBB",
+        features={"a": float("nan"), "b": 1.0},
+    )
+    assert math.isnan(request.features["a"])
+    with pytest.raises(ValidationError):
+        PredictRequest(
+            game_id="G1",
+            home_team="AAA",
+            away_team="BBB",
+            features={"a": float("inf")},
+        )
+
+
+def test_predict_service_handles_nan_feature(trained_artifact) -> None:
+    from app.services.predictor import predict
+
+    payload = _request_payload(trained_artifact)
+    first = next(iter(payload["features"]))
+    payload["features"][first] = float("nan")
+    response = predict(PredictRequest(**payload))
+    assert 0.0 <= response.home_win_prob <= 1.0
+    # JSON-friendly, including None values for missing feature explanations.
+    serialized = response.model_dump(mode="json")
+    assert serialized["home_win_prob"] == response.home_win_prob
+
+
+def test_artifact_cache_reloads_on_model_or_sidecar_rewrite(trained_artifact, monkeypatch) -> None:
+    from app.services import predictor as predictor_mod
+    from data_pipeline.training.model import ModelArtifact
+
+    calls: list[int] = []
+    original_load = ModelArtifact.load.__func__
+
+    def counted_load(cls, *args, **kwargs):
+        calls.append(1)
+        return original_load(cls, *args, **kwargs)
+
+    monkeypatch.setattr(ModelArtifact, "load", classmethod(counted_load))
+    predictor_mod._artifact_cache.clear()
+    try:
+        first = predictor_mod.get_artifact()
+        assert predictor_mod.get_artifact() is first
+        assert len(calls) == 1
+
+        # Touching the model file invalidates the cache.
+        model_path = Path(settings.model_artifact_path)
+        stat = model_path.stat()
+        os.utime(
+            model_path,
+            ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000),
+        )
+        reloaded = predictor_mod.get_artifact()
+        assert reloaded is not first
+        assert len(calls) == 2
+
+        # Rewriting the sidecar invalidates it too and loads the new version.
+        meta_path = Path(settings.feature_columns_path)
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        meta["version"] = "sidecar-rewritten"
+        meta_path.write_text(json.dumps(meta), encoding="utf-8")
+        stat = meta_path.stat()
+        os.utime(
+            meta_path,
+            ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000),
+        )
+        updated = predictor_mod.get_artifact()
+        assert updated.version == "sidecar-rewritten"
+        assert len(calls) == 3
+    finally:
+        predictor_mod._artifact_cache.clear()
 
 
 def test_predict_endpoint_no_artifact_503(tmp_path, monkeypatch) -> None:

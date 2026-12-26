@@ -8,7 +8,6 @@ The preview is rate-limited and cached because scoring a slate is expensive.
 from __future__ import annotations
 
 import time
-from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
@@ -16,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.timeutil import eastern_today
 from app.db.session import get_db
 from app.models.account import Waitlist
 from app.services.analytics import track
@@ -138,7 +138,7 @@ def public_preview(
         limit=settings.rate_limit_public_per_minute,
         window_seconds=60,
     )
-    today = date.today().isoformat()
+    today = eastern_today().isoformat()
     cached = _preview_cache.get(today)
     now = time.monotonic()
     if cached is not None and now - cached[0] < _PREVIEW_TTL_SECONDS:

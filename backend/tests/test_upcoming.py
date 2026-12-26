@@ -7,6 +7,7 @@ stubs the model artifact so no real XGBoost training is needed.
 
 from __future__ import annotations
 
+import math
 from datetime import date, timedelta
 
 import numpy as np
@@ -25,7 +26,7 @@ from app.services.upcoming import (
     upcoming_predictions,
 )
 from data_pipeline.features.build import load_final_games, team_appearances
-from data_pipeline.features.schemas import FEATURE_COLUMNS
+from data_pipeline.features.schemas import BOX_METRIC_COLUMNS, FEATURE_COLUMNS
 from tests.conftest import install_test_auth
 
 
@@ -45,13 +46,16 @@ def _stub_artifact(monkeypatch: pytest.MonkeyPatch) -> None:
             "feature_columns": list(FEATURE_COLUMNS),
             "version": "test",
             "metrics": {},
+            "window": 5,
             "calibrate_probability": staticmethod(lambda probability: probability),
         },
     )()
     # ``upcoming`` binds ``get_artifact`` at import time, so patching the
-    # predictor module alone is not enough — patch both references.
+    # predictor module alone is not enough — patch both references. Keep unit
+    # tests independent of any local team-market artifact on disk.
     monkeypatch.setattr(predictor_mod, "get_artifact", lambda: artifact)
     monkeypatch.setattr(upcoming_mod, "get_artifact", lambda: artifact)
+    monkeypatch.setattr(upcoming_mod, "_market_artifact_or_none", lambda: None)
 
 
 def _add_team(session, abbr: str, nba_id: int) -> int:
@@ -226,6 +230,40 @@ def test_features_for_game_skips_insufficient_history(db_session) -> None:
     assert _features_for_game(game, form, pd.DataFrame(), [], list(FEATURE_COLUMNS)) is None
 
 
+def test_features_for_game_passes_missing_box_metrics_as_nan(db_session) -> None:
+    """A missing box-score metric is passed through as NaN, not a skipped game."""
+    home_id, away_id = _seed(db_session)
+    games = load_final_games(db_session, None)
+    form = _team_current_form(team_appearances(games), window=5)
+    game = Game(
+        nba_game_id="G6", season=2023, game_date=date(2023, 10, 8),
+        status="scheduled", home_team_id=home_id, away_team_id=away_id,
+    )
+    box_columns = list(BOX_METRIC_COLUMNS)
+    features = _features_for_game(
+        game, form, pd.DataFrame(), box_columns,
+        list(FEATURE_COLUMNS) + box_columns,
+    )
+    assert features is not None
+    for col in box_columns:
+        assert math.isnan(features[col])
+    assert features["home_roll_pts_for"] == pytest.approx(102.0)
+
+
+def test_features_for_game_still_skips_missing_core_features(db_session) -> None:
+    """A missing non-box feature must still prevent scoring the game."""
+    home_id, away_id = _seed(db_session, n=2)
+    games = load_final_games(db_session, None)
+    form = _team_current_form(team_appearances(games), window=5)
+    game = Game(
+        nba_game_id="G6", season=2023, game_date=date(2023, 10, 8),
+        status="scheduled", home_team_id=home_id, away_team_id=away_id,
+    )
+    assert _features_for_game(
+        game, form, pd.DataFrame(), [], list(FEATURE_COLUMNS)
+    ) is None
+
+
 def test_upcoming_predictions_service(db_session, monkeypatch) -> None:
     home_id, away_id = _seed(db_session)
     _stub_artifact(monkeypatch)
@@ -263,6 +301,58 @@ def test_upcoming_predictions_service(db_session, monkeypatch) -> None:
     # Horizon grows with `days` (ordered by game_date).
     preds14 = upcoming_predictions(db_session, days=14, today=date(2023, 10, 7))
     assert [g.game_id for g in preds14] == ["G6", "G9"]
+
+
+def test_upcoming_uses_window_persisted_on_artifact(db_session, monkeypatch) -> None:
+    """Serving must derive rolling form with the window the model trained on."""
+    home_id, away_id = _seed(db_session)
+    seen: list[pd.DataFrame] = []
+
+    class _RecordingModel:
+        def predict_proba(self, frame):
+            seen.append(frame.copy())
+            return np.array([[0.3, 0.7]])
+
+    artifact = type(
+        "StubArtifact",
+        (),
+        {
+            "model": _RecordingModel(),
+            "feature_columns": list(FEATURE_COLUMNS),
+            "version": "test",
+            "metrics": {},
+            "window": 3,
+            "calibrate_probability": staticmethod(lambda probability: probability),
+        },
+    )()
+    monkeypatch.setattr(predictor_mod, "get_artifact", lambda: artifact)
+    monkeypatch.setattr(upcoming_mod, "get_artifact", lambda: artifact)
+    monkeypatch.setattr(upcoming_mod, "_market_artifact_or_none", lambda: None)
+    db_session.add(
+        Game(nba_game_id="G6", season=2023, game_date=date(2023, 10, 8),
+             status="scheduled", home_team_id=home_id, away_team_id=away_id)
+    )
+    db_session.commit()
+
+    preds = upcoming_predictions(db_session, days=7, today=date(2023, 10, 7))
+    assert [p.game_id for p in preds] == ["G6"]
+    assert len(seen) == 1
+    # AAA's lagged 3-game average is 305/3, not the window-5 average of 102.
+    assert seen[0].iloc[0]["home_roll_pts_for"] == pytest.approx(305.0 / 3.0)
+
+
+def test_upcoming_defaults_to_eastern_today(db_session, monkeypatch) -> None:
+    home_id, away_id = _seed(db_session)
+    _stub_artifact(monkeypatch)
+    db_session.add(
+        Game(nba_game_id="G6", season=2023, game_date=date(2023, 10, 8),
+             status="scheduled", home_team_id=home_id, away_team_id=away_id)
+    )
+    db_session.commit()
+    monkeypatch.setattr(upcoming_mod, "eastern_today", lambda: date(2023, 10, 7))
+
+    preds = upcoming_predictions(db_session, days=7)
+    assert [p.game_id for p in preds] == ["G6"]
 
 
 def test_upcoming_endpoint_ok(db_session, monkeypatch) -> None:

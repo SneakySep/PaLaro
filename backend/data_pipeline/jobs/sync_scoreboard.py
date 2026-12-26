@@ -19,6 +19,7 @@ import argparse
 import sys
 from datetime import date, timedelta
 
+from app.core.timeutil import eastern_today
 from app.db.session import SessionLocal
 from data_pipeline.ingest.providers import NBA_APIProvider
 from data_pipeline.store.postgres_writer import PostgresWriter
@@ -41,7 +42,7 @@ def run_sync(args: argparse.Namespace) -> int:
     if args.days < 1:
         print("error: --days must be >= 1", file=sys.stderr)
         return 2
-    start = date.fromisoformat(args.date) if args.date else date.today()
+    start = date.fromisoformat(args.date) if args.date else eastern_today()
 
     provider = NBA_APIProvider(use_sleep=False)
     writer = PostgresWriter(SessionLocal())

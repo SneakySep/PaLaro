@@ -17,7 +17,8 @@ export interface Contribution {
   feature: string;
   label: string;
   group: string;
-  value: number;
+  /** `null` when the feature was missing for this game (e.g. a box metric). */
+  value: number | null;
   /** Probability points added; positive favors the home team. */
   impact: number;
 }

@@ -30,6 +30,10 @@ class ModelArtifact:
     calibration_slope: float = 1.0
     calibration_intercept: float = 0.0
     trained_through: str | None = None
+    #: Rolling-form window the feature pipeline used at training time. Serving
+    #: must derive features with this exact window or it feeds the model inputs
+    #: from a different distribution than it was trained on.
+    window: int = 5
 
     def calibrate_probability(self, probability: float) -> float:
         """Apply the persisted Platt scaling to one raw probability."""
@@ -71,6 +75,7 @@ class ModelArtifact:
                         "intercept": self.calibration_intercept,
                     },
                     "trained_through": self.trained_through,
+                    "window": int(self.window),
                 }
             ),
             encoding="utf-8",
@@ -98,4 +103,7 @@ class ModelArtifact:
             calibration_slope=float(calibration.get("slope", 1.0)),
             calibration_intercept=float(calibration.get("intercept", 0.0)),
             trained_through=meta.get("trained_through"),
+            # Older sidecars predate the persisted window; the trainer default
+            # (5) is what produced them.
+            window=int(meta.get("window", 5)),
         )

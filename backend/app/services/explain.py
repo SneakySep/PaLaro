@@ -57,8 +57,8 @@ class Contribution:
     feature: str
     label: str
     group: str
-    value: float
-    """The feature's actual value for this game."""
+    value: float | None
+    """The feature's actual value for this game (``None`` when it was missing)."""
     impact: float
     """Probability points this feature added (positive favors the home team)."""
 
@@ -111,12 +111,13 @@ def explain(
         without = artifact.calibrate_probability(_sigmoid(margin - delta))
         impact = proba - without
         label, group = FEATURE_LABELS.get(name, (name.replace("_", " "), "other"))
+        raw_value = float(frame.iloc[0][name])
         out.append(
             Contribution(
                 feature=name,
                 label=label,
                 group=group,
-                value=round(float(frame.iloc[0][name]), 3),
+                value=round(raw_value, 3) if math.isfinite(raw_value) else None,
                 impact=round(impact, 4),
             )
         )

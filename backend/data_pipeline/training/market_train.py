@@ -1,8 +1,9 @@
 """Train team margin and total regression models with chronological validation.
 
-The protocol mirrors the win model: fit on the early history, calibrate the
-residual distribution on a later slice, evaluate on an untouched test slice,
-then refit production on every available game.
+The protocol mirrors the win model: hold out the latest test slice, cross-fit
+the training period to estimate the out-of-fold residual spread (for cover
+probabilities) with the same regressor configuration that is served, evaluate
+on the untouched test slice, then refit production on every available game.
 """
 
 from __future__ import annotations
@@ -21,7 +22,8 @@ from app.core.config import settings
 from app.db.session import SessionLocal
 from data_pipeline.features.build import Dataset, build_dataset
 from data_pipeline.training.market_model import TeamMarketArtifact
-from data_pipeline.training.train import _coerce_dataset
+from data_pipeline.training.split import contiguous_time_folds
+from data_pipeline.training.train import _coerce_dataset, calibration_fold_count
 
 DEFAULT_REGRESSOR_PARAMS: dict = {
     "objective": "reg:squarederror",
@@ -172,6 +174,8 @@ def train_market_models(
         raise ValueError("test_frac must be strictly between 0 and 1")
     if not 0 < calibration_frac < 0.5:
         raise ValueError("calibration_frac must be strictly between 0 and 0.5")
+    if window < 1:
+        raise ValueError("window must be >= 1")
 
     dataset = build_dataset(session, seasons=seasons, window=window)
     if dataset.df.empty:
@@ -198,51 +202,71 @@ def train_market_models(
     if train.empty or test.empty:
         raise ValueError("chronological split produced an empty train/test side")
 
-    n_calibration = round(len(train) * calibration_frac)
-    if n_calibration >= len(train) - 5:
-        n_calibration = max(1, len(train) - 5)
-    if n_calibration > 0:
-        fit = train.iloc[:-n_calibration]
-        calibration = train.iloc[-n_calibration:]
-    else:
-        fit = train
-        calibration = train.iloc[0:0]
+    cols = dataset.feature_columns
+    X_train = train[cols]
+    X_test = test[cols]
+    X_all = df[cols]
 
-    X_fit = fit[dataset.feature_columns]
-    X_cal = calibration[dataset.feature_columns]
-    X_test = test[dataset.feature_columns]
-    X_all = df[dataset.feature_columns]
+    # Cross-fit residuals on the training period with the same regressor
+    # configuration that will be served. Fitting sigma on a model trained on a
+    # smaller single slice overstates the refit model's error and compresses
+    # every cover probability toward 50%.
+    n_folds = calibration_fold_count(calibration_frac)
+    margin_oof = np.full(len(train), np.nan)
+    total_oof = np.full(len(train), np.nan)
+    fold_train_sizes: list[int] = []
+    for train_idx, hold_idx in contiguous_time_folds(len(train), n_folds):
+        fold_fit = train.iloc[train_idx]
+        fold_hold = train.iloc[hold_idx]
+        if len(fold_fit) < 2 or fold_hold.empty:
+            continue
+        margin_fold = _fit_regressor(
+            fold_fit[cols], fold_fit["home_margin"], margin_params
+        )
+        total_fold = _fit_regressor(
+            fold_fit[cols], fold_fit["total_points"], total_params
+        )
+        margin_oof[hold_idx] = margin_fold.predict(fold_hold[cols])
+        total_oof[hold_idx] = total_fold.predict(fold_hold[cols])
+        fold_train_sizes.append(len(fold_fit))
 
-    margin_eval = _fit_regressor(X_fit, fit["home_margin"], margin_params)
-    total_eval = _fit_regressor(X_fit, fit["total_points"], total_params)
-
-    margin_cal_pred = (
-        margin_eval.predict(X_cal)
-        if not calibration.empty
-        else np.array([], dtype=float)
-    )
-    total_cal_pred = (
-        total_eval.predict(X_cal)
-        if not calibration.empty
-        else np.array([], dtype=float)
-    )
-    if calibration.empty:
-        margin_std, total_std = 12.0, 18.0
-    else:
+    residual_mask = np.isfinite(margin_oof) & np.isfinite(total_oof)
+    if int(residual_mask.sum()) > 1:
         margin_std = max(
             1.0,
-            float(np.std(calibration["home_margin"].to_numpy() - margin_cal_pred, ddof=1)),
+            float(
+                np.std(
+                    train["home_margin"].to_numpy()[residual_mask]
+                    - margin_oof[residual_mask],
+                    ddof=1,
+                )
+            ),
         )
         total_std = max(
             1.0,
-            float(np.std(calibration["total_points"].to_numpy() - total_cal_pred, ddof=1)),
+            float(
+                np.std(
+                    train["total_points"].to_numpy()[residual_mask]
+                    - total_oof[residual_mask],
+                    ddof=1,
+                )
+            ),
         )
+        n_calibration = int(residual_mask.sum())
+        n_fit = round(float(np.mean(fold_train_sizes)))
+    else:
+        margin_std, total_std = 12.0, 18.0
+        n_calibration = 0
+        n_fit = len(train)
+
+    margin_eval = _fit_regressor(X_train, train["home_margin"], margin_params)
+    total_eval = _fit_regressor(X_train, train["total_points"], total_params)
 
     margin_metrics = _regression_metrics(
         test["home_margin"], margin_eval.predict(X_test), 0.0
     )
-    total_baseline = float(fit["total_points"].mean()) if not fit.empty else float(
-        train["total_points"].mean()
+    total_baseline = float(train["total_points"].mean()) if len(train) else float(
+        df["total_points"].mean()
     )
     total_metrics = _regression_metrics(
         test["total_points"],
@@ -284,8 +308,8 @@ def train_market_models(
             "skill": total_metrics.skill,
         },
         "n_train": len(train),
-        "n_fit": len(fit),
-        "n_calibration": len(calibration),
+        "n_fit": n_fit,
+        "n_calibration": n_calibration,
         "n_test": len(test),
         "n_refit": len(df),
         "trained_through": trained_through,
@@ -299,6 +323,7 @@ def train_market_models(
         margin_residual_std=margin_std,
         total_residual_std=total_std,
         trained_through=trained_through,
+        window=window,
     )
     artifact_dir_path = ""
     if save:
@@ -310,8 +335,8 @@ def train_market_models(
         version=version,
         n_train=len(train),
         n_test=len(test),
-        n_fit=len(fit),
-        n_calibration=len(calibration),
+        n_fit=n_fit,
+        n_calibration=n_calibration,
         n_refit=len(df),
         margin=margin_metrics,
         total=total_metrics,

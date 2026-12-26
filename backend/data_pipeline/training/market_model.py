@@ -26,6 +26,8 @@ class TeamMarketArtifact:
     margin_residual_std: float = 12.0
     total_residual_std: float = 18.0
     trained_through: str | None = None
+    #: Rolling-form window the feature pipeline used at training time.
+    window: int = 5
 
     def save(self, directory: str | Path) -> Path:
         directory = Path(directory)
@@ -41,6 +43,7 @@ class TeamMarketArtifact:
                     "margin_residual_std": self.margin_residual_std,
                     "total_residual_std": self.total_residual_std,
                     "trained_through": self.trained_through,
+                    "window": int(self.window),
                 },
                 indent=2,
                 sort_keys=True,
@@ -66,6 +69,7 @@ class TeamMarketArtifact:
             margin_residual_std=float(meta.get("margin_residual_std", 12.0)),
             total_residual_std=float(meta.get("total_residual_std", 18.0)),
             trained_through=meta.get("trained_through"),
+            window=int(meta.get("window", 5)),
         )
 
     def predict(self, frame: pd.DataFrame) -> tuple[float, float]:

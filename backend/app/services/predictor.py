@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import logging
 import math
+import threading
+from pathlib import Path
 
 import pandas as pd
 from pydantic import BaseModel, field_validator
@@ -27,6 +29,11 @@ class PredictRequest(BaseModel):
     server maps them onto the trained ``feature_columns`` (reordering, ignoring
     extras, rejecting missing) so the model sees exactly the same columns it
     was trained on — no drift.
+
+    NaN is accepted and passed through to XGBoost, which learns a missing-value
+    branch for every split. Training features already contain NaNs (for example
+    when a game has no box score), so rejecting them at serving time would be
+    stricter than training and would drop otherwise scoreable games.
     """
 
     game_id: str
@@ -37,12 +44,12 @@ class PredictRequest(BaseModel):
     @field_validator("features")
     @classmethod
     def validate_features(cls, v: dict[str, float]) -> dict[str, float]:
-        """Reject NaN or infinite values early with a clear message."""
+        """Reject infinite values; NaN is allowed (XGBoost handles missing)."""
         for key, val in v.items():
             if not isinstance(val, (int, float)):
                 raise ValueError(f"feature '{key}' must be numeric, got {type(val).__name__}")
-            if math.isnan(val) or math.isinf(val):
-                raise ValueError(f"feature '{key}' must be finite, got {val}")
+            if math.isinf(val):
+                raise ValueError(f"feature '{key}' must be finite or NaN, got {val}")
         return v
 
 
@@ -73,21 +80,44 @@ class ModelNotReadyError(RuntimeError):
     """Raised when no trained model artifact exists on disk yet."""
 
 
-_artifact_cache: dict[str, ModelArtifact] = {}
+_artifact_cache: dict[tuple[str, int, int], ModelArtifact] = {}
+_CACHE_LOCK = threading.Lock()
+
+
+def _artifact_key() -> tuple[str, int, int]:
+    """Identify the on-disk artifact by paths plus both files' mtimes."""
+    model_path = Path(settings.model_artifact_path)
+    meta_path = Path(settings.feature_columns_path)
+    try:
+        model_mtime = model_path.stat().st_mtime_ns
+        meta_mtime = meta_path.stat().st_mtime_ns
+    except OSError as exc:
+        raise ModelNotReadyError(
+            "No trained model artifact found; run training before predicting."
+        ) from exc
+    return str(model_path), model_mtime, meta_mtime
 
 
 def get_artifact() -> ModelArtifact:
-    """Load the trained artifact once, caching by artifact path."""
-    key = str(settings.model_artifact_path)
-    if key in _artifact_cache:
-        return _artifact_cache[key]
+    """Load the trained artifact, reloading whenever either file changes.
+
+    Keying the cache on mtime means a retrained model goes live on the next
+    request without restarting the API worker.
+    """
+    key = _artifact_key()
+    with _CACHE_LOCK:
+        cached = _artifact_cache.get(key)
+    if cached is not None:
+        return cached
     try:
         artifact = ModelArtifact.load()
     except (FileNotFoundError, OSError, XGBoostError) as exc:
         raise ModelNotReadyError(
             "No trained model artifact found; run training before predicting."
         ) from exc
-    _artifact_cache[key] = artifact
+    with _CACHE_LOCK:
+        _artifact_cache.clear()
+        _artifact_cache[key] = artifact
     return artifact
 
 

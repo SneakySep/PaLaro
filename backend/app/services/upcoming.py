@@ -19,6 +19,7 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.timeutil import eastern_today
 from app.models import Game
 from app.services.predictor import (
     FeatureMismatchError,
@@ -27,6 +28,7 @@ from app.services.predictor import (
     get_artifact,
     predict,
 )
+from app.services.win_probability import blend_win_probability
 from data_pipeline.features.advanced_metrics import team_box_metrics, team_rolling_box
 from data_pipeline.features.build import (
     load_box_stats,
@@ -35,6 +37,7 @@ from data_pipeline.features.build import (
 )
 from data_pipeline.features.context import team_context
 from data_pipeline.features.rolling import team_rolling
+from data_pipeline.features.schemas import BOX_METRIC_COLUMNS, FEATURE_COLUMNS
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +99,10 @@ def _features_for_game(
     """Assemble the trained model's feature vector for one scheduled game.
 
     Returns ``None`` (with a warning logged) when the game cannot be scored:
-    either side lacks enough history, or a required feature is missing/NaN.
+    either side lacks enough history, or a core feature (rolling form, rest,
+    matchup deltas) is missing/NaN. Optional box-score features are passed
+    through as NaN when unavailable — XGBoost learned a missing-value branch for
+    them at training time, so a single missing box sync must not hide the game.
     """
     try:
         home = form.loc[game.home_team_id]
@@ -169,42 +175,63 @@ def _features_for_game(
                 short = col.removeprefix(prefix)  # e.g. "efg"
                 features[col] = float(row[f"roll_{short}"])
 
+    optional_box = set(BOX_METRIC_COLUMNS)
     payload: dict[str, float] = {}
-    nan_cols: list[str] = []
+    missing_core: list[str] = []
     for col in required_columns:
         val = features.get(col)
-        if val is None or math.isnan(val):
-            nan_cols.append(col)
-        else:
+        absent = val is None or math.isnan(val)
+        if not absent:
             payload[col] = float(val)
-    if nan_cols:
+        elif col in optional_box:
+            payload[col] = float("nan")
+        else:
+            missing_core.append(col)
+    if missing_core:
         logger.warning(
-            "skip game %s: missing/NaN feature(s) %s",
+            "skip game %s: missing/NaN core feature(s) %s",
             game.nba_game_id,
-            ", ".join(nan_cols),
+            ", ".join(missing_core),
         )
         return None
     return payload
 
 
+def _market_artifact_or_none():
+    """Return the optional margin/total artifact without hard-failing the card."""
+    try:
+        from app.services.market_predictor import (
+            MarketModelNotReadyError,
+            get_market_artifact,
+        )
+
+        return get_market_artifact()
+    except MarketModelNotReadyError:
+        return None
+
+
 def upcoming_predictions(
     session: Session,
     days: int = 7,
-    window: int = 5,
     today: date | None = None,
 ) -> list[UpcomingPrediction]:
     """Score every scheduled game from ``today`` through ``today + days``.
 
-    Games that cannot be scored (insufficient team history, NaN features) are
-    skipped with a warning rather than failing the whole slate. Raises
-    :class:`ModelNotReadyError` when no artifact exists — callers map that to
-    HTTP 503.
-    """
-    from data_pipeline.features.schemas import BOX_METRIC_COLUMNS
+    Features always use the rolling window persisted in the win artifact. When
+    the team-market models are available and cover the same features, the
+    displayed probability is the same blended win probability used by the
+    moneyline/spread markets so the card and the market table agree.
 
+    Games that cannot be scored (insufficient team history, missing core
+    features) are skipped with a warning rather than failing the whole slate.
+    Raises :class:`ModelNotReadyError` when no win artifact exists — callers map
+    that to HTTP 503.
+    """
     artifact = get_artifact()
-    today = today or date.today()
+    today = today or eastern_today()
     horizon_end = today + timedelta(days=days)
+    window = int(getattr(artifact, "window", 5))
+    market_artifact = _market_artifact_or_none()
 
     scheduled = (
         session.execute(
@@ -230,7 +257,18 @@ def upcoming_predictions(
 
     appearances = team_appearances(games)
     form = _team_current_form(appearances, window)
-    needs_box = any(col in artifact.feature_columns for col in BOX_METRIC_COLUMNS)
+    required_columns = list(artifact.feature_columns)
+    if market_artifact is not None:
+        # Both artifacts are normally built from the same dataset, but include
+        # any known market columns (e.g. box metrics) so the blend can still
+        # run when the two artifacts were trained at different times.
+        known_columns = set(FEATURE_COLUMNS) | set(BOX_METRIC_COLUMNS)
+        required_columns.extend(
+            col
+            for col in market_artifact.feature_columns
+            if col in known_columns and col not in required_columns
+        )
+    needs_box = any(col in required_columns for col in BOX_METRIC_COLUMNS)
     box_form = (
         _team_box_form(session, games, appearances, window) if needs_box else pd.DataFrame()
     )
@@ -242,7 +280,7 @@ def upcoming_predictions(
             form,
             box_form,
             list(BOX_METRIC_COLUMNS),
-            artifact.feature_columns,
+            required_columns,
         )
         if features is None:
             continue
@@ -257,5 +295,22 @@ def upcoming_predictions(
         except FeatureMismatchError as exc:  # pragma: no cover — payload is pre-filtered
             logger.warning("skip game %s: %s", game.nba_game_id, exc)
             continue
-        results.append(UpcomingPrediction(**base.model_dump(), game_date=game.game_date))
+        home_win_prob = base.home_win_prob
+        if market_artifact is not None and all(
+            col in features for col in market_artifact.feature_columns
+        ):
+            frame = pd.DataFrame([features], columns=market_artifact.feature_columns)
+            margin, _total = market_artifact.predict(frame)
+            blended, _effective_margin = blend_win_probability(
+                base.home_win_prob,
+                margin,
+                market_artifact.margin_residual_std,
+            )
+            home_win_prob = round(blended, 4)
+        results.append(
+            UpcomingPrediction(
+                **{**base.model_dump(), "home_win_prob": home_win_prob},
+                game_date=game.game_date,
+            )
+        )
     return results

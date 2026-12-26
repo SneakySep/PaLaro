@@ -25,7 +25,22 @@ from sklearn.metrics import accuracy_score, log_loss, roc_auc_score
 
 from app.db.session import SessionLocal
 from data_pipeline.features.build import Dataset, build_dataset
-from data_pipeline.training.train import _coerce_dataset, _fit_with_inner_validation
+from data_pipeline.training.calibration import (
+    apply_platt,
+    brier_score,
+    expected_calibration_error,
+    fit_platt,
+)
+from data_pipeline.training.train import (
+    _coerce_dataset,
+    _cross_fit_classifier,
+    _fit_with_inner_validation,
+)
+
+#: Chronological folds used to get out-of-fold probabilities inside each
+#: training window purely to fit that fold's Platt calibration. The final test
+#: window is never part of the calibration.
+_CALIBRATION_FOLDS = 3
 
 
 @dataclass
@@ -42,6 +57,10 @@ class Fold:
     log_loss: float
     roc_auc: float | None
     baseline_accuracy: float  # always-pick-home on this fold's test set
+    brier: float = float("nan")
+    calibration_error: float = float("nan")
+    calibration_slope: float = 1.0
+    calibration_intercept: float = 0.0
 
 
 @dataclass
@@ -73,6 +92,15 @@ class WalkForwardReport:
             "log_loss_mean": float(self._col("log_loss").mean()),
             "roc_auc_mean": float(auc.mean()) if len(auc) else float("nan"),
             "roc_auc_std": float(auc.std(ddof=1)) if len(auc) > 1 else 0.0,
+            "brier_mean": float(self._col("brier").mean()),
+            "brier_std": (
+                float(self._col("brier").std(ddof=1))
+                if len(self.folds) > 1
+                else 0.0
+            ),
+            "calibration_error_mean": float(
+                self._col("calibration_error").mean()
+            ),
             "baseline_accuracy_mean": float(base.mean()),
             "edge_over_baseline": float(acc.mean() - base.mean()),
             "n_test_total": float(self._col("n_test").sum()),
@@ -82,8 +110,9 @@ class WalkForwardReport:
         """Human-readable per-fold table."""
         lines = [
             f"{'fold':>4} {'test window':>25} {'n_train':>8} {'n_test':>7} "
-            f"{'acc':>7} {'base':>7} {'auc':>7} {'logloss':>8}",
-            "-" * 82,
+            f"{'acc':>7} {'base':>7} {'auc':>7} {'logloss':>8} "
+            f"{'brier':>7} {'ece':>7}",
+            "-" * 98,
         ]
         for f in self.folds:
             window = f"{f.test_start.date()} -> {f.test_end.date()}"
@@ -91,7 +120,8 @@ class WalkForwardReport:
             lines.append(
                 f"{f.index:>4} {window:>25} {f.n_train:>8} {f.n_test:>7} "
                 f"{f.accuracy:>7.3f} {f.baseline_accuracy:>7.3f} {auc:>7} "
-                f"{f.log_loss:>8.3f}"
+                f"{f.log_loss:>8.3f} {f.brier:>7.3f} "
+                f"{f.calibration_error:>7.3f}"
             )
         return "\n".join(lines)
 
@@ -104,15 +134,26 @@ class WalkForwardReport:
             f"baseline   {s['baseline_accuracy_mean']:.4f} (always pick home)\n"
             f"edge       {s['edge_over_baseline']:+.4f} over baseline\n"
             f"roc_auc    {s['roc_auc_mean']:.4f} +/- {s['roc_auc_std']:.4f}\n"
-            f"log_loss   {s['log_loss_mean']:.4f}"
+            f"log_loss   {s['log_loss_mean']:.4f}\n"
+            f"brier      {s['brier_mean']:.4f} +/- {s['brier_std']:.4f}\n"
+            f"ece        {s['calibration_error_mean']:.4f}"
         )
 
 
-def _metrics(y_true: pd.Series, proba: np.ndarray) -> tuple[float, float, float | None]:
+def _metrics(
+    y_true: pd.Series, proba: np.ndarray
+) -> tuple[float, float, float | None, float, float]:
     acc = float(accuracy_score(y_true, (proba > 0.5).astype(int)))
     ll = float(log_loss(y_true, proba))
     auc = float(roc_auc_score(y_true, proba)) if len(np.unique(y_true)) > 1 else None
-    return acc, ll, auc
+    outcomes = y_true.to_numpy()
+    return (
+        acc,
+        ll,
+        auc,
+        brier_score(proba, outcomes),
+        expected_calibration_error(proba, outcomes),
+    )
 
 
 def walk_forward(
@@ -126,6 +167,12 @@ def walk_forward(
     The first fold trains on ``min_train_frac`` of the rows (by date) and tests
     on the next slice; each subsequent fold moves the cutoff forward by one
     slice. Test windows never overlap and always follow their training data.
+
+    Each fold is calibrated exactly like the served artifact: Platt scaling is
+    fitted on chronological out-of-fold predictions computed *inside* that
+    fold's training window, then applied to the untouched test window. Accuracy,
+    log loss, AUC, Brier score, and ECE are all reported on those calibrated
+    probabilities, so the walk-forward summary reflects what serving emits.
 
     Folds whose test window has a single class (all home wins or all losses)
     still count toward accuracy but contribute no ROC AUC.
@@ -168,8 +215,22 @@ def walk_forward(
         # Early stopping uses an inner slice of the training data. The test
         # window is never shown to the model, so each fold stays honest.
         model = _fit_with_inner_validation(X_train, y_train, params)
-        proba = model.predict_proba(X_test)[:, 1]
-        acc, ll, auc = _metrics(y_test, proba)
+        raw_proba = model.predict_proba(X_test)[:, 1]
+
+        # Calibrate on out-of-fold probabilities from inside this fold's
+        # training window (same configuration as the served model). The test
+        # window stays untouched; when history is too small for cross-fitting
+        # the raw probabilities are scored uncalibrated.
+        oof_raw, oof_y, _ = _cross_fit_classifier(
+            X_train, y_train, params, _CALIBRATION_FOLDS
+        )
+        if len(oof_raw) > 0:
+            slope, intercept = fit_platt(oof_raw, oof_y)
+            proba = np.asarray(apply_platt(raw_proba, slope, intercept))
+        else:
+            slope, intercept = 1.0, 0.0
+            proba = raw_proba
+        acc, ll, auc, brier, ece = _metrics(y_test, proba)
 
         report.folds.append(
             Fold(
@@ -183,6 +244,10 @@ def walk_forward(
                 log_loss=ll,
                 roc_auc=auc,
                 baseline_accuracy=float(y_test.mean()),
+                brier=brier,
+                calibration_error=ece,
+                calibration_slope=slope,
+                calibration_intercept=intercept,
             )
         )
 

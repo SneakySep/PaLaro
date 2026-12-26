@@ -6,15 +6,16 @@ import logging
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
-from statistics import NormalDist
 
 import pandas as pd
 from sqlalchemy.orm import Session
+from xgboost.core import XGBoostError
 
 from app.core.config import settings
 from app.models import Game
 from app.services.predictor import FeatureMismatchError, PredictRequest, predict
 from app.services.team_odds import TeamBookQuote, load_team_quotes
+from app.services.win_probability import blend_win_probability
 from data_pipeline.features.build import load_final_games, team_appearances
 from data_pipeline.features.schemas import BOX_METRIC_COLUMNS
 from data_pipeline.training.market_model import TeamMarketArtifact
@@ -23,35 +24,53 @@ logger = logging.getLogger(__name__)
 
 _LOCK = threading.Lock()
 _CACHE: TeamMarketArtifact | None = None
-_CACHE_DIR: str | None = None
+_CACHE_KEY: tuple[str, int, int, int] | None = None
 
 
 class MarketModelNotReadyError(RuntimeError):
     """Raised when the margin/total artifact has not been trained yet."""
 
 
+def _artifact_key(directory: str | Path) -> tuple[str, int, int, int]:
+    """Identify the artifact by directory plus each file's mtime."""
+    base = Path(directory)
+    files = (base / "artifact.json", base / "margin.ubj", base / "total.ubj")
+    try:
+        mtimes = tuple(int(path.stat().st_mtime_ns) for path in files)
+    except OSError as exc:
+        raise MarketModelNotReadyError(
+            f"team market model not ready at {directory}; run scripts.train_markets"
+        ) from exc
+    return (str(base), mtimes[0], mtimes[1], mtimes[2])
+
+
 def get_market_artifact() -> TeamMarketArtifact:
-    global _CACHE, _CACHE_DIR
+    """Load the market artifact, reloading when any bundled file changes."""
+    global _CACHE, _CACHE_KEY
     directory = settings.team_market_model_dir
+    key = _artifact_key(directory)
     with _LOCK:
-        if _CACHE is not None and _CACHE_DIR == directory:
+        if _CACHE is not None and _CACHE_KEY == key:
             return _CACHE
         try:
-            _CACHE = TeamMarketArtifact.load(directory)
-        except (FileNotFoundError, ValueError) as exc:
+            artifact = TeamMarketArtifact.load(directory)
+        except (FileNotFoundError, OSError, ValueError, XGBoostError) as exc:
+            _CACHE = None
+            _CACHE_KEY = None
             raise MarketModelNotReadyError(
                 f"team market model not ready at {directory}; run scripts.train_markets"
             ) from exc
-        _CACHE_DIR = directory
-        return _CACHE
+        _CACHE = artifact
+        _CACHE_KEY = key
+        return artifact
 
 
 def reset_market_artifact_cache() -> None:
     """Clear the cached artifact (used by tests and after retraining)."""
-    global _CACHE, _CACHE_DIR
+    global _CACHE, _CACHE_KEY
     with _LOCK:
         _CACHE = None
-        _CACHE_DIR = None
+        _CACHE_KEY = None
 
 
 def model_is_ready(directory: str | Path | None = None) -> bool:
@@ -59,12 +78,11 @@ def model_is_ready(directory: str | Path | None = None) -> bool:
     return (directory / "artifact.json").exists()
 
 
-def _home_win_probability(
+def _classifier_win_probability(
     features: dict[str, float],
     game: Game,
-    margin: float,
-    artifact: TeamMarketArtifact,
-) -> float:
+) -> float | None:
+    """Win-model home probability, or ``None`` when it cannot score the game."""
     try:
         response = predict(
             PredictRequest(
@@ -74,10 +92,9 @@ def _home_win_probability(
                 features=features,
             )
         )
-        return float(response.home_win_prob)
     except (FeatureMismatchError, FileNotFoundError, RuntimeError):
-        sigma = max(1.0, artifact.margin_residual_std)
-        return float(NormalDist().cdf(margin / sigma))
+        return None
+    return float(response.home_win_prob)
 
 
 def _quote_payload(
@@ -229,12 +246,13 @@ def build_game_markets(session: Session, game: Game) -> dict | None:
         _team_current_form,
     )
 
-    form = _team_current_form(appearances, 5)
+    window = int(getattr(artifact, "window", 5))
+    form = _team_current_form(appearances, window)
     needs_box = any(
         column in artifact.feature_columns for column in BOX_METRIC_COLUMNS
     )
     box_form = (
-        _team_box_form(session, games, appearances, 5)
+        _team_box_form(session, games, appearances, window)
         if needs_box
         else pd.DataFrame()
     )
@@ -249,8 +267,13 @@ def build_game_markets(session: Session, game: Game) -> dict | None:
         return None
 
     frame = pd.DataFrame([features], columns=artifact.feature_columns)
-    margin, total = artifact.predict(frame)
-    home_probability = _home_win_probability(features, game, margin, artifact)
+    margin_model, total = artifact.predict(frame)
+    classifier_probability = _classifier_win_probability(features, game)
+    home_probability, margin = blend_win_probability(
+        classifier_probability,
+        margin_model,
+        artifact.margin_residual_std,
+    )
     away_probability = 1.0 - home_probability
 
     targets: dict[tuple[str, str], float | None] = {

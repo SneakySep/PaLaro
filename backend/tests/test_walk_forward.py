@@ -93,6 +93,28 @@ def test_report_formatting_does_not_raise() -> None:
     assert "accuracy" in report.format_summary()
 
 
+def test_walk_forward_reports_calibrated_brier_and_ece() -> None:
+    report = walk_forward(
+        _dataset(n=120),
+        n_folds=2,
+        min_train_frac=0.5,
+        params={"n_estimators": 30},
+    )
+    s = report.summary()
+    assert 0.0 <= s["brier_mean"] <= 1.0
+    assert s["brier_std"] >= 0.0
+    assert 0.0 <= s["calibration_error_mean"] <= 1.0
+    for fold in report.folds:
+        assert 0.0 <= fold.brier <= 1.0
+        assert 0.0 <= fold.calibration_error <= 1.0
+        assert fold.calibration_slope > 0.0
+        assert np.isfinite(fold.calibration_intercept)
+    table = report.format_table()
+    summary = report.format_summary()
+    assert "brier" in table and "ece" in table
+    assert "brier" in summary and "ece" in summary
+
+
 def test_empty_report_summary_is_safe() -> None:
     """An empty report must not blow up on formatting."""
     report = WalkForwardReport()

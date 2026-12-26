@@ -339,6 +339,7 @@ def test_train_market_models_end_to_end(db_session, tmp_path, monkeypatch) -> No
     )
 
     assert report.n_train > 0 and report.n_test > 0
+    assert report.n_calibration == report.n_train
     assert report.n_refit > report.n_train
     assert report.trained_through
     assert report.margin.mae > 0
@@ -349,4 +350,21 @@ def test_train_market_models_end_to_end(db_session, tmp_path, monkeypatch) -> No
     assert loaded.version == report.version
     assert loaded.margin_residual_std == pytest.approx(report.margin_residual_std)
     assert loaded.trained_through == report.trained_through
+    assert loaded.window == 5
     assert loaded.feature_columns
+
+
+def test_train_market_models_persists_custom_window(
+    db_session, tmp_path, monkeypatch
+) -> None:
+    _seed_training_games(db_session)
+    artifact_dir = tmp_path / "team_markets_window"
+    monkeypatch.setattr(settings, "team_market_model_dir", str(artifact_dir))
+    train_market_models(
+        db_session,
+        seasons=[2023],
+        window=3,
+        margin_params={"n_estimators": 20},
+        total_params={"n_estimators": 20},
+    )
+    assert TeamMarketArtifact.load(artifact_dir).window == 3
