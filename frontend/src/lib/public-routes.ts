@@ -25,9 +25,10 @@ const PUBLIC_PREFIXES = [
 
 export function isPublicPath(pathname: string): boolean {
   if (EXACT_PUBLIC_PATHS.has(pathname)) return true;
-  return PUBLIC_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(prefix)
-  );
+  return PUBLIC_PREFIXES.some((prefix) => {
+    const childPrefix = prefix.endsWith("/") ? prefix : `${prefix}/`;
+    return pathname === prefix || pathname.startsWith(childPrefix);
+  });
 }
 
 /** Where a signed-in visitor should land by default. */
