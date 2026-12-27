@@ -50,7 +50,7 @@ item or write down why it does not apply.
 - [ ] Verification, welcome, password-reset, and receipt emails arrive in Gmail
       and Outlook, not just spam folders.
 - [ ] `email_outbox` has no stuck `queued` rows after the smoke test.
-- [ ] Retry script/cron documented for failed sends.
+- [ ] Outbox cron installed and documented for queued/failed sends.
 
 ## Billing
 
@@ -85,7 +85,7 @@ item or write down why it does not apply.
 
 - [ ] Nightly `pg_dump` runs and lands off the VPS.
 - [ ] Restore tested on a scratch database.
-- [ ] Email retry cron runs every five minutes and clears the outbox.
+- [ ] Email outbox cron runs every minute and clears queued messages.
 - [ ] Closed-account purge cron runs daily and logs to
       `/var/log/palaro/account-purge.log`.
 - [ ] Uptime Kuma probes `/health/ready` and alerts to a monitored channel.

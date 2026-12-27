@@ -60,6 +60,9 @@ class User(Base):
     totp_enabled_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)
     )
+    # Highest accepted TOTP time step; rejects replayed codes within the
+    # ±1 step drift window.
+    totp_last_used_step: Mapped[int | None] = mapped_column(Integer)
     notes: Mapped[str] = mapped_column(Text, default="")
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     # ---- Self-serve lifecycle ----

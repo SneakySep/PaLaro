@@ -90,43 +90,6 @@ def send_email(
         raise MailError(f"Could not send email: {exc}") from exc
 
 
-def send_invite_email(
-    *,
-    to: str,
-    name: str,
-    token: str,
-    purpose: str = "invite",
-) -> None:
-    link = activation_link(token)
-    first_name = name.strip().split(" ")[0] if name.strip() else "there"
-    safe_name = escape(first_name)
-    if purpose == "reset":
-        subject = "Reset your PaLaro password"
-        action = "choose a new password"
-        intro = "An administrator asked us to send you a fresh password link."
-    else:
-        subject = "Your PaLaro invitation"
-        action = "activate your account"
-        intro = "An administrator created a PaLaro account for you."
-    text = (
-        f"Hi {first_name},\n\n"
-        f"{intro}\n\n"
-        f"Use this single-use link to {action}:\n{link}\n\n"
-        f"The link expires in {settings.auth_invite_hours} hours. "
-        "If you were not expecting this email, you can ignore it.\n\n"
-        "— PaLaro\n"
-    )
-    html = (
-        f"<p>Hi {safe_name},</p>"
-        f"<p>{intro}</p>"
-        f'<p><a href="{link}">Use this single-use link to {action}</a></p>'
-        f"<p>The link expires in {settings.auth_invite_hours} hours. "
-        "If you were not expecting this email, you can ignore it.</p>"
-        "<p>— PaLaro</p>"
-    )
-    send_email(to=to, subject=subject, text=text, html=html)
-
-
 def _frontend_url(path: str) -> str:
     base = settings.public_app_url.rstrip("/")
     return f"{base}{path}"
@@ -343,6 +306,5 @@ __all__ = [
     "queue_email",
     "render_template",
     "send_email",
-    "send_invite_email",
     "verification_link",
 ]

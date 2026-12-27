@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     # Authentication
     auth_session_days: int = 30
     auth_session_idle_days: int = 7
+    # How often a request may refresh user_sessions.last_seen_at. The idle
+    # timeout is measured in days, so avoiding a write every minute keeps the
+    # hot auth path read-mostly without weakening idle expiry.
+    auth_session_touch_minutes: int = 5
     auth_cookie_name: str = "palaro_session"
     auth_csrf_cookie_name: str = "palaro_csrf"
     auth_cookie_secure: bool = False
@@ -92,8 +96,14 @@ class Settings(BaseSettings):
     auth_max_recovery_codes: int = 10
 
     # When true, a queued email is sent on the request that queued it and the
-    # outbox row records the result. The flush script retries failures.
-    email_send_inline: bool = True
+    # outbox row records the result. Off by default: SMTP latency belongs in
+    # the outbox worker, not in public signup/reset or admin requests.
+    email_send_inline: bool = False
+
+    # Reverse-proxy peers whose X-Forwarded-For header is trusted. Requests
+    # from any other address use the socket peer IP, so clients cannot spoof
+    # their rate-limit identity by sending an X-Forwarded-For header directly.
+    trusted_proxies: list[str] = ["127.0.0.1/32", "::1/128"]
 
     # ---- Abuse protection ----
     # In-process for a single API worker. Move to Redis before adding workers.

@@ -69,6 +69,7 @@ def purge_deleted_accounts(
         user.email_verified_at = None
         user.totp_secret = None
         user.totp_enabled_at = None
+        user.totp_last_used_step = None
         user.must_change_password = False
         user.failed_attempts = 0
         user.locked_until = None

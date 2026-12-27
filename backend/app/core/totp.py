@@ -44,6 +44,32 @@ def code_at(secret: str, timestamp: float | None = None) -> str:
     return str(value % (10**DIGITS)).zfill(DIGITS)
 
 
+def matching_step(
+    secret: str,
+    code: str,
+    *,
+    timestamp: float | None = None,
+    window: int = 1,
+) -> int | None:
+    """Return the time-step counter a code matches, or ``None``.
+
+    Callers that must prevent replay should store the accepted counter and
+    reject codes whose step is not strictly greater than the last one used.
+    The window accepts one adjacent step in either direction for clock drift.
+    """
+    candidate = code.strip().replace(" ", "")
+    if len(candidate) != DIGITS or not candidate.isdigit():
+        return None
+    moment = time.time() if timestamp is None else timestamp
+    current_step = int(moment // STEP_SECONDS)
+    for offset in range(-window, window + 1):
+        step = current_step + offset
+        expected = code_at(secret, step * STEP_SECONDS)
+        if hmac.compare_digest(candidate, expected):
+            return step
+    return None
+
+
 def verify_code(
     secret: str,
     code: str,
@@ -52,15 +78,10 @@ def verify_code(
     window: int = 1,
 ) -> bool:
     """Verify a code, accepting one adjacent time step for clock drift."""
-    candidate = code.strip().replace(" ", "")
-    if len(candidate) != DIGITS or not candidate.isdigit():
-        return False
-    moment = time.time() if timestamp is None else timestamp
-    for offset in range(-window, window + 1):
-        expected = code_at(secret, moment + offset * STEP_SECONDS)
-        if hmac.compare_digest(candidate, expected):
-            return True
-    return False
+    return (
+        matching_step(secret, code, timestamp=timestamp, window=window)
+        is not None
+    )
 
 
 def provisioning_uri(secret: str, account_email: str, issuer: str = "PaLaro") -> str:
@@ -81,6 +102,7 @@ __all__ = [
     "DIGITS",
     "STEP_SECONDS",
     "code_at",
+    "matching_step",
     "new_secret",
     "provisioning_uri",
     "verify_code",

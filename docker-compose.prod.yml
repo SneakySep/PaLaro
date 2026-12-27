@@ -23,6 +23,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+    networks:
+      - palaro_internal
 
   api:
     build:
@@ -35,6 +37,8 @@ services:
       DATABASE_URL: ${DATABASE_URL}
       LIVE_SYNC_ENABLED: ${LIVE_SYNC_ENABLED:-true}
       ENABLE_DOCS: ${ENABLE_DOCS:-false}
+      # Caddy is the only ingress and shares this fixed private subnet.
+      TRUSTED_PROXIES: '${TRUSTED_PROXIES:-["127.0.0.1/32","::1/128","172.28.0.0/24"]}'
     command:
       - /bin/sh
       - -c
@@ -58,6 +62,8 @@ services:
       interval: 15s
       timeout: 5s
       retries: 10
+    networks:
+      - palaro_internal
 
   web:
     build:
@@ -71,6 +77,8 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    networks:
+      - palaro_internal
 
   caddy:
     image: caddy:2-alpine
@@ -88,6 +96,15 @@ services:
     depends_on:
       - api
       - web
+    networks:
+      - palaro_internal
+
+networks:
+  palaro_internal:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
 
 volumes:
   postgres_data:

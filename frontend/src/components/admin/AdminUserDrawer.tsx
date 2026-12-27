@@ -48,6 +48,7 @@ interface InviteLink {
   url: string;
   expiresAt: string;
   emailSent?: boolean;
+  emailQueued?: boolean;
   emailError?: string | null;
 }
 
@@ -304,6 +305,7 @@ function DrawerBody({
           )}`,
           expiresAt: inviteResponse.invite_expires_at,
           emailSent: inviteResponse.email_sent,
+          emailQueued: inviteResponse.email_queued,
           emailError: inviteResponse.email_error,
         });
         setCopied(false);
@@ -410,10 +412,12 @@ function DrawerBody({
           <p className="mt-1 text-[12px] leading-5 text-ink">
             {invite.emailSent
               ? `Emailed to ${invite.email}. Expires `
-              : `Send to ${invite.email}. Expires `}
+              : invite.emailQueued
+                ? `Email queued for ${invite.email}. Expires `
+                : `Send to ${invite.email}. Expires `}
             {formatDateTime(invite.expiresAt)}.
           </p>
-          {!invite.emailSent && invite.emailError && (
+          {!invite.emailSent && !invite.emailQueued && invite.emailError && (
             <p className="mt-1 text-[11px] leading-4 text-signal">
               Email not sent: {invite.emailError}
             </p>

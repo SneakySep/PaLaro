@@ -37,6 +37,7 @@ def main() -> int:
             return 1
         user.totp_secret = None
         user.totp_enabled_at = None
+        user.totp_last_used_step = None
         db.commit()
         revoke_all_sessions(db, user.id)
         print(

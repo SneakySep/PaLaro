@@ -36,7 +36,7 @@ from app.services.billing import (
     refund_payment,
     revenue_summary,
 )
-from app.services.mail import MailError, mail_configured, send_invite_email
+from app.services.mail import activation_link, mail_configured, queue_email
 from app.services.plans import ensure_default_plans, plan_dict
 
 router = APIRouter()
@@ -116,30 +116,47 @@ def _invite_response(
 
 
 def _deliver_invite(
+    db: Session,
     user: User,
     token: str,
     *,
     purpose: str,
     send_email: bool,
 ) -> dict:
-    """Email an activation link when asked; never fail the invite itself."""
+    """Queue an activation link email when asked; never fail the invite itself.
+
+    Delivery goes through the transactional outbox so SMTP latency never
+    stalls an admin request. With inline sending enabled the outbox reports
+    ``sent``/``failed`` directly; otherwise the message is queued for the
+    outbox worker/cron and the copyable link remains available as a fallback.
+    """
     if not send_email:
         return {}
     if not mail_configured():
         return {
             "email_sent": False,
+            "email_queued": False,
             "email_error": "Email delivery is not configured.",
         }
-    try:
-        send_invite_email(
-            to=user.email,
-            name=user.name,
-            token=token,
-            purpose=purpose,
-        )
-    except MailError as exc:
-        return {"email_sent": False, "email_error": str(exc)[:240]}
-    return {"email_sent": True, "email_error": None}
+    record = queue_email(
+        db,
+        to=user.email,
+        template="reset" if purpose == "reset" else "invite",
+        context={
+            "name": user.name,
+            "link": activation_link(token),
+            "hours": settings.auth_invite_hours,
+        },
+    )
+    if record.status == "sent":
+        return {"email_sent": True, "email_queued": False, "email_error": None}
+    if record.status == "queued":
+        return {"email_sent": False, "email_queued": True, "email_error": None}
+    return {
+        "email_sent": False,
+        "email_queued": False,
+        "email_error": (record.last_error or "Email delivery failed.")[:240],
+    }
 
 
 @router.get("/admin/settings")
@@ -261,7 +278,11 @@ def create_user(
 
     token, invite = create_invite(db, user, purpose="invite")
     email_result = _deliver_invite(
-        user, token, purpose="invite", send_email=payload.send_email
+        db,
+        user,
+        token,
+        purpose="invite",
+        send_email=payload.send_email,
     )
     record_audit(
         db,
@@ -272,6 +293,7 @@ def create_user(
             "plan": plan.key,
             "expires_at": expires.isoformat(),
             "email_sent": email_result.get("email_sent"),
+            "email_queued": email_result.get("email_queued"),
         },
         ip=client_ip(request),
     )
@@ -574,6 +596,7 @@ def reissue_invite(
     user = _get_user(db, user_id)
     token, invite = create_invite(db, user, purpose="invite")
     email_result = _deliver_invite(
+        db,
         user,
         token,
         purpose="invite",
@@ -584,7 +607,10 @@ def reissue_invite(
         actor_user_id=admin.id,
         target_user_id=user.id,
         action="invite_created",
-        details={"email_sent": email_result.get("email_sent")},
+        details={
+            "email_sent": email_result.get("email_sent"),
+            "email_queued": email_result.get("email_queued"),
+        },
         ip=client_ip(request),
     )
     db.commit()
@@ -603,6 +629,7 @@ def reset_password(
     revoke_all_sessions(db, user.id)
     token, invite = create_invite(db, user, purpose="reset")
     email_result = _deliver_invite(
+        db,
         user,
         token,
         purpose="reset",
@@ -613,7 +640,10 @@ def reset_password(
         actor_user_id=admin.id,
         target_user_id=user.id,
         action="password_reset",
-        details={"email_sent": email_result.get("email_sent")},
+        details={
+            "email_sent": email_result.get("email_sent"),
+            "email_queued": email_result.get("email_queued"),
+        },
         ip=client_ip(request),
     )
     db.commit()

@@ -70,6 +70,7 @@ interface InviteLink {
   url: string;
   expiresAt: string;
   emailSent?: boolean;
+  emailQueued?: boolean;
   emailError?: string | null;
 }
 
@@ -90,6 +91,7 @@ function inviteLink(response: InviteResponse): InviteLink {
     )}`,
     expiresAt: response.invite_expires_at,
     emailSent: response.email_sent,
+    emailQueued: response.email_queued,
     emailError: response.email_error,
   };
 }
@@ -346,15 +348,19 @@ export function AdminView() {
                 <p className="mt-1 text-[11.5px] font-medium text-ink">
                   {invite.emailSent
                     ? `Emailed to ${invite.email}. It expires `
-                    : `Send this to ${invite.email}. It expires `}
+                    : invite.emailQueued
+                      ? `Email queued for ${invite.email}. It expires `
+                      : `Send this to ${invite.email}. It expires `}
                   {formatDateTime(invite.expiresAt)} and can only be used
                   once.
                 </p>
-                {!invite.emailSent && invite.emailError && (
-                  <p className="mt-1 text-[11px] leading-4 text-signal">
-                    Email not sent: {invite.emailError}
-                  </p>
-                )}
+                {!invite.emailSent &&
+                  !invite.emailQueued &&
+                  invite.emailError && (
+                    <p className="mt-1 text-[11px] leading-4 text-signal">
+                      Email not sent: {invite.emailError}
+                    </p>
+                  )}
                 <p className="mt-2 break-all rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[11px] leading-5 text-ink">
                   {invite.url}
                 </p>

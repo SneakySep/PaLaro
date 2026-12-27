@@ -48,12 +48,34 @@ def create_app() -> FastAPI:
         expose_headers=["X-Total-Count"],
     )
 
+    api_csp = (
+        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; "
+        "form-action 'none'"
+    )
+    docs_csp = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+        "img-src 'self' data: https://fastapi.tiangolo.com https://cdn.jsdelivr.net; "
+        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    )
+
     @app.middleware("http")
     async def _security_headers(request, call_next):
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = (
+            "camera=(), microphone=(), geolocation=()"
+        )
+        path = request.url.path
+        is_docs = docs_enabled and (
+            path == "/docs" or path.startswith("/docs/") or path == "/redoc"
+        )
+        response.headers["Content-Security-Policy"] = (
+            docs_csp if is_docs else api_csp
+        )
         return response
 
     app.include_router(api_router, prefix="/api")

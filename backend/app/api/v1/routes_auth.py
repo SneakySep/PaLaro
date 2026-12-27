@@ -15,11 +15,7 @@ from app.api.deps import (
     require_csrf,
 )
 from app.core.config import settings
-from app.core.crypto import (
-    SecretCryptoError,
-    decrypt_secret,
-    encrypt_secret,
-)
+from app.core.crypto import SecretCryptoError, encrypt_secret
 from app.core.security import (
     PasswordPolicyError,
     ensure_utc,
@@ -28,7 +24,7 @@ from app.core.security import (
     token_hash,
     verify_password,
 )
-from app.core.totp import new_secret, provisioning_uri, verify_code
+from app.core.totp import new_secret, provisioning_uri
 from app.db.session import get_db
 from app.models.auth import AuditEvent, Entitlement, User, UserSession
 from app.models.billing import Invoice, Payment, Subscription
@@ -53,6 +49,7 @@ from app.services.auth import (
     revoke_session,
     signup_user,
     user_payload,
+    verify_and_consume_totp,
     verify_email_address,
 )
 from app.services.captcha import verify_turnstile
@@ -60,10 +57,10 @@ from app.services.mail import password_reset_link, queue_email, verification_lin
 from app.services.rate_limit import enforce as enforce_rate_limit
 
 
-def _verify_stored_totp(stored_secret: str, code: str) -> bool:
-    """Verify a code against a secret that may be encrypted at rest."""
+def _verify_stored_totp(db: Session, user: User, code: str) -> bool:
+    """Verify and consume a code against the user's stored TOTP secret."""
     try:
-        return verify_code(decrypt_secret(stored_secret), code)
+        return verify_and_consume_totp(db, user, code)
     except SecretCryptoError as exc:
         raise HTTPException(
             status_code=500,
@@ -369,7 +366,7 @@ def verify_two_factor(
                 "message": "Too many incorrect codes. Sign in again.",
             },
         )
-    if not _verify_stored_totp(user.totp_secret, payload.code):
+    if not _verify_stored_totp(db, user, payload.code):
         session.two_factor_attempts = (session.two_factor_attempts or 0) + 1
         if session.two_factor_attempts >= settings.auth_two_factor_max_attempts:
             session.revoked_at = now
@@ -1047,6 +1044,7 @@ def recover_two_factor(
         )
     user.totp_secret = None
     user.totp_enabled_at = None
+    user.totp_last_used_step = None
     record_audit(
         db,
         actor_user_id=user.id,
@@ -1111,6 +1109,7 @@ def setup_two_factor(
         )
     secret = new_secret()
     user.totp_secret = encrypt_secret(secret)
+    user.totp_last_used_step = None
     record_audit(
         db,
         actor_user_id=user.id,
@@ -1150,7 +1149,7 @@ def enable_two_factor(
                 "message": "Start two-factor setup first.",
             },
         )
-    if not _verify_stored_totp(user.totp_secret, payload.code):
+    if not _verify_stored_totp(db, user, payload.code):
         raise HTTPException(
             status_code=400,
             detail={
@@ -1208,7 +1207,7 @@ def disable_two_factor(
                 "message": "The current password is incorrect.",
             },
         )
-    if not _verify_stored_totp(user.totp_secret, payload.code):
+    if not _verify_stored_totp(db, user, payload.code):
         raise HTTPException(
             status_code=400,
             detail={
@@ -1219,6 +1218,7 @@ def disable_two_factor(
 
     user.totp_secret = None
     user.totp_enabled_at = None
+    user.totp_last_used_step = None
     session.two_factor_verified = True
     record_audit(
         db,

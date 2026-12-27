@@ -68,9 +68,11 @@ deployment where an admin copies activation links by hand.
 | Amazon SES | `email-smtp.<region>.amazonaws.com` | SMTP username | SMTP password |
 
 Port `587` with STARTTLS is the default. Verify the sending domain with the
-provider before opening signup. `EMAIL_SEND_INLINE=true` attempts delivery on
-the request that queued the message; failed rows stay in `email_outbox` for the
-retry job. Install it once on the host:
+provider before opening signup. With `EMAIL_SEND_INLINE=false` (the default)
+messages stay in `email_outbox` until the cron job sends them; set it to `true`
+only if you also accept a best-effort SMTP attempt during the request. Failed
+rows always stay in `email_outbox` for the retry job. Install it once on the
+host:
 
 ```bash
 chmod +x /opt/palaro/deploy/palaro-email.sh
@@ -78,10 +80,10 @@ sudo crontab -e
 ```
 
 ```cron
-*/5 * * * * /opt/palaro/deploy/palaro-email.sh
+* * * * * /opt/palaro/deploy/palaro-email.sh
 ```
 
-The job retries queued and failed rows up to five times and logs to
+The job drains queued and failed rows up to five attempts and logs to
 `/var/log/palaro/email-outbox.log`. Inspect `email_outbox.last_error` when a
 customer reports a missing message.
 

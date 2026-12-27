@@ -78,8 +78,8 @@ Use this for staff, partners, giveaways, and support replacements.
 2. Fill in the email, display name, plan, and access duration.
 3. Submit **Create account**.
 4. If SMTP is configured, leave **Email the activation link** checked; the API
-   sends the link and still shows it in the result panel as a fallback. If
-   delivery fails, the error is shown and the copyable link remains.
+   queues the link and still shows it in the result panel as a fallback. If
+   inline sending fails, the error is shown and the copyable link remains.
 5. Copy the single-use activation link and send it to the customer if needed.
 6. The customer opens `/activate?token=…`, chooses a password of at least 10
    characters, and is signed in automatically.
@@ -203,10 +203,12 @@ local (`PLR-######`); provider receipt IDs are stored alongside it.
 ## Email delivery
 
 Signup verification, password reset, welcome, receipt, and admin invite emails
-are written to `email_outbox` before sending. With `EMAIL_SEND_INLINE=true` the
-request attempts delivery immediately; failures stay `queued` and can be retried
-by the flush script. Check `email_outbox.last_error` first when a customer says
-nothing arrived, then verify SPF/DKIM/DMARC and the provider's suppression list.
+are written to `email_outbox` before sending. By default
+(`EMAIL_SEND_INLINE=false`) the request only queues them and the flush script
+sends them; with `EMAIL_SEND_INLINE=true` the request also attempts delivery
+immediately and failures remain `failed` for retry. Check
+`email_outbox.last_error` first when a customer says nothing arrived, then
+verify SPF/DKIM/DMARC and the provider's suppression list.
 
 ## Security model
 

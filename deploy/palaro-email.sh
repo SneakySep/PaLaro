@@ -4,7 +4,7 @@
 # Install:
 #   chmod +x /opt/palaro/deploy/palaro-email.sh
 #   crontab -e
-#   */5 * * * * /opt/palaro/deploy/palaro-email.sh
+#   * * * * * /opt/palaro/deploy/palaro-email.sh
 
 set -eu
 

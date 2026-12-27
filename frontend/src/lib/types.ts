@@ -523,6 +523,7 @@ export interface InviteResponse {
   invite_token: string;
   invite_expires_at: string;
   email_sent?: boolean;
+  email_queued?: boolean;
   email_error?: string | null;
 }
 

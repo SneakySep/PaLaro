@@ -7,6 +7,7 @@ expensive loops. Move the counters to Redis before running multiple workers.
 
 from __future__ import annotations
 
+import ipaddress
 import threading
 import time
 
@@ -62,12 +63,73 @@ def reset() -> None:
         _buckets.clear()
 
 
+def _parse_ip(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    candidate = value.strip()
+    if candidate.startswith("[") and "]" in candidate:
+        candidate = candidate[1 : candidate.index("]")]
+    elif candidate.count(":") == 1 and "." in candidate:
+        # IPv4 with a port (e.g. from a non-standard proxy header).
+        candidate = candidate.rsplit(":", 1)[0]
+    try:
+        return ipaddress.ip_address(candidate)
+    except ValueError:
+        return None
+
+
+def _trusted_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for entry in settings.trusted_proxies:
+        raw = str(entry).strip()
+        if not raw:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(raw, strict=False))
+        except ValueError:
+            continue
+    return networks
+
+
+def _is_trusted(
+    address: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network],
+) -> bool:
+    return any(
+        address.version == network.version and address in network
+        for network in networks
+    )
+
+
+def resolve_client_ip(request: Request) -> str | None:
+    """Return the client IP, honouring X-Forwarded-For only from a trusted peer.
+
+    Proxy chains append the address they saw to the right of the header. Walk
+    right-to-left, skipping trusted proxy hops, and take the first untrusted
+    address. Header values are ignored completely when the socket peer is not
+    a configured trusted proxy, which stops direct clients spoofing their IP.
+    """
+    direct = request.client.host if request.client else None
+    if not direct:
+        return None
+    peer = _parse_ip(direct)
+    if peer is None:
+        return direct[:64]
+    networks = _trusted_networks()
+    if not _is_trusted(peer, networks):
+        return str(peer)[:64]
+    forwarded = request.headers.get("x-forwarded-for") or ""
+    for hop in reversed(forwarded.split(",")):
+        parsed = _parse_ip(hop)
+        if parsed is None:
+            continue
+        if _is_trusted(parsed, networks):
+            continue
+        return str(parsed)[:64]
+    return str(peer)[:64]
+
+
 def client_host(request: Request) -> str:
-    """Best-effort client IP, trusting the first proxy hop when present."""
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()[:64]
-    return request.client.host[:64] if request.client else "unknown"
+    """Stable client IP for logs and rate-limit buckets."""
+    return resolve_client_ip(request) or "unknown"
 
 
 def enforce(

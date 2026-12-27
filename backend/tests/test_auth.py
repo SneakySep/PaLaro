@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -18,7 +19,7 @@ from app.core.security import (
 from app.core.totp import code_at, new_secret
 from app.db.session import get_db
 from app.main import create_app
-from app.models import Invite, Plan, User, UserSession
+from app.models import EmailOutbox, Invite, Plan, User, UserSession
 from app.services import rate_limit
 from app.services.plans import ensure_default_plans
 
@@ -165,7 +166,9 @@ def test_two_factor_secret_is_encrypted_at_rest(
 
     enabled = client.post(
         "/api/v1/auth/2fa/enable",
-        json={"code": code_at(secret)},
+        # Use the previous step so the same code is not replayed by the
+        # login verification below; replay protection consumes each step.
+        json={"code": code_at(secret, time.time() - 30)},
         headers=_csrf(client),
     )
     assert enabled.status_code == 200
@@ -535,10 +538,9 @@ def test_admin_can_manage_the_full_account_lifecycle(client, db_session) -> None
     assert blocked.json()["detail"]["code"] == "cannot_suspend_self"
 
 
-def test_admin_can_email_an_activation_link(
+def test_admin_can_queue_an_activation_link_in_the_outbox(
     client, db_session, monkeypatch
 ) -> None:
-    from app.api.v1 import routes_admin
     from app.services import mail
 
     sent: list[dict] = []
@@ -546,10 +548,11 @@ def test_admin_can_email_an_activation_link(
     def fake_send(**kwargs):
         sent.append(kwargs)
 
-    monkeypatch.setattr(routes_admin, "send_invite_email", fake_send)
+    monkeypatch.setattr(mail, "send_email", fake_send)
     monkeypatch.setattr(mail.settings, "smtp_host", "smtp.resend.com")
     monkeypatch.setattr(mail.settings, "smtp_from", "access@palaro.local")
     monkeypatch.setattr(mail.settings, "public_app_url", "https://palaro.local")
+    monkeypatch.setattr(mail.settings, "email_send_inline", False)
 
     _user(db_session, "admin@example.com", role="admin")
     assert _login(client, "admin@example.com").status_code == 200
@@ -567,10 +570,28 @@ def test_admin_can_email_an_activation_link(
     )
     assert created.status_code == 200
     body = created.json()
-    assert body["email_sent"] is True
+    assert body["email_sent"] is False
+    assert body["email_queued"] is True
     assert body["email_error"] is None
+    assert not sent
+
+    db_session.expire_all()
+    outbox = db_session.scalar(
+        select(EmailOutbox).where(EmailOutbox.to_email == "buyer@example.com")
+    )
+    assert outbox is not None
+    assert outbox.template == "invite"
+    assert outbox.status == "queued"
+    assert body["invite_token"] in outbox.context["link"]
+
+    flushed = mail.flush_outbox(db_session)
+    assert flushed == {"sent": 1, "failed": 0, "skipped": False}
     assert sent and sent[0]["to"] == "buyer@example.com"
-    assert sent[0]["purpose"] == "invite"
+    assert body["invite_token"] in sent[0]["text"]
+    db_session.expire_all()
+    refreshed = db_session.get(EmailOutbox, outbox.id)
+    assert refreshed is not None
+    assert refreshed.status == "sent"
 
     settings_response = client.get("/api/v1/admin/settings")
     assert settings_response.status_code == 200
@@ -580,15 +601,15 @@ def test_admin_can_email_an_activation_link(
 def test_invite_email_failure_keeps_the_copyable_link(
     client, db_session, monkeypatch
 ) -> None:
-    from app.api.v1 import routes_admin
     from app.services import mail
 
     def fail_send(**kwargs):
         raise mail.MailError("Could not send email: connection refused")
 
-    monkeypatch.setattr(routes_admin, "send_invite_email", fail_send)
+    monkeypatch.setattr(mail, "send_email", fail_send)
     monkeypatch.setattr(mail.settings, "smtp_host", "smtp.resend.com")
     monkeypatch.setattr(mail.settings, "smtp_from", "access@palaro.local")
+    monkeypatch.setattr(mail.settings, "email_send_inline", True)
 
     _user(db_session, "admin@example.com", role="admin")
     assert _login(client, "admin@example.com").status_code == 200
@@ -607,7 +628,46 @@ def test_invite_email_failure_keeps_the_copyable_link(
     body = created.json()
     assert body["invite_token"]
     assert body["email_sent"] is False
+    assert body["email_queued"] is False
     assert "connection refused" in body["email_error"]
+    db_session.expire_all()
+    outbox = db_session.scalar(
+        select(EmailOutbox).where(EmailOutbox.to_email == "buyer@example.com")
+    )
+    assert outbox is not None
+    assert outbox.status == "failed"
+    assert "connection refused" in outbox.last_error
+
+
+def test_admin_password_reset_queues_a_reset_email(
+    client, db_session, monkeypatch
+) -> None:
+    from app.services import mail
+
+    monkeypatch.setattr(mail.settings, "smtp_host", "smtp.resend.com")
+    monkeypatch.setattr(mail.settings, "smtp_from", "access@palaro.local")
+    monkeypatch.setattr(mail.settings, "email_send_inline", False)
+
+    _user(db_session, "admin@example.com", role="admin")
+    target = _user(db_session, "buyer@example.com")
+    assert _login(client, "admin@example.com").status_code == 200
+    reset = client.post(
+        f"/api/v1/admin/users/{target.id}/reset-password",
+        json={"send_email": True},
+        headers=_csrf(client),
+    )
+    assert reset.status_code == 200
+    body = reset.json()
+    assert body["email_sent"] is False
+    assert body["email_queued"] is True
+    db_session.expire_all()
+    outbox = db_session.scalar(
+        select(EmailOutbox).where(EmailOutbox.to_email == "buyer@example.com")
+    )
+    assert outbox is not None
+    assert outbox.template == "reset"
+    assert outbox.status == "queued"
+    assert body["invite_token"] in outbox.context["link"]
 
 
 def test_invite_email_is_skipped_when_smtp_is_not_configured(
@@ -635,7 +695,16 @@ def test_invite_email_is_skipped_when_smtp_is_not_configured(
     body = created.json()
     assert body["invite_token"]
     assert body["email_sent"] is False
+    assert body["email_queued"] is False
     assert "not configured" in body["email_error"]
+    assert (
+        db_session.scalar(
+            select(EmailOutbox).where(
+                EmailOutbox.to_email == "buyer@example.com"
+            )
+        )
+        is None
+    )
 
 
 def test_admin_user_detail_includes_history_and_editable_notes(

@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import base64
 import hashlib
+import hmac
 import math
 import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.crypto import decrypt_secret
 from app.core.security import (
     PasswordPolicyError,
     ensure_utc,
@@ -18,6 +21,7 @@ from app.core.security import (
     token_hash,
     verify_password,
 )
+from app.core.totp import matching_step
 from app.models.account import LegalAcceptance, TwoFactorRecoveryCode
 from app.models.auth import AuditEvent, Invite, User, UserSession
 from app.services.plans import plan_features, plan_max_sessions
@@ -308,7 +312,8 @@ def get_session(
         session.revoked_at = now
         db.commit()
         return None
-    if now - last_seen > timedelta(minutes=1):
+    touch_every = timedelta(minutes=max(1, settings.auth_session_touch_minutes))
+    if now - last_seen > touch_every:
         session.last_seen_at = now
         db.commit()
     return session
@@ -631,9 +636,62 @@ def reset_password(db: Session, raw_token: str, new_password: str) -> User:
     return user
 
 
+_RECOVERY_HASH_PREFIX = "pbkdf2_sha256"
+_RECOVERY_HASH_ITERATIONS = 100_000
+
+
+def _normalize_recovery_code(code: str) -> str:
+    return "".join(
+        ch for ch in code.strip().lower() if ch.isascii() and ch.isalnum()
+    )
+
+
 def _hash_recovery_code(code: str) -> str:
-    normalized = code.strip().lower().replace(" ", "")
-    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+    """Hash a recovery code with per-code salt and PBKDF2-HMAC-SHA256.
+
+    The stored value is self-describing (``pbkdf2_sha256$iterations$salt$hash``)
+    so parameters can change without breaking older codes and a database leak
+    alone is not enough to test guesses cheaply. New codes also carry 96 bits
+    of entropy instead of the original 40 bits.
+    """
+    normalized = _normalize_recovery_code(code)
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256",
+        normalized.encode("utf-8"),
+        salt,
+        _RECOVERY_HASH_ITERATIONS,
+    )
+    return (
+        f"{_RECOVERY_HASH_PREFIX}${_RECOVERY_HASH_ITERATIONS}$"
+        f"{salt.hex()}${digest.hex()}"
+    )
+
+
+def _verify_recovery_hash(code: str, stored: str) -> bool:
+    if stored.startswith(f"{_RECOVERY_HASH_PREFIX}$"):
+        try:
+            _, iterations_raw, salt_hex, digest_hex = stored.split("$", 3)
+            iterations = int(iterations_raw)
+            salt = bytes.fromhex(salt_hex)
+            expected = bytes.fromhex(digest_hex)
+        except (TypeError, ValueError):
+            return False
+        if iterations <= 0:
+            return False
+        candidate = hashlib.pbkdf2_hmac(
+            "sha256",
+            _normalize_recovery_code(code).encode("utf-8"),
+            salt,
+            iterations,
+        )
+        return hmac.compare_digest(candidate, expected)
+    # Codes issued before the hash upgrade were unsalted SHA-256 of the
+    # lowercased code with the 5-5 hyphen retained; keep them valid until
+    # consumed or regenerated.
+    legacy_input = code.strip().lower().replace(" ", "")
+    legacy_digest = hashlib.sha256(legacy_input.encode("utf-8")).hexdigest()
+    return hmac.compare_digest(legacy_digest, stored)
 
 
 def generate_recovery_codes(db: Session, user: User) -> list[str]:
@@ -646,8 +704,15 @@ def generate_recovery_codes(db: Session, user: User) -> list[str]:
         db.delete(existing)
     codes: list[str] = []
     for _ in range(max(1, settings.auth_max_recovery_codes)):
-        raw = secrets.token_hex(5)
-        display = f"{raw[:5]}-{raw[5:]}"
+        raw = (
+            base64.b32encode(secrets.token_bytes(12))
+            .decode("ascii")
+            .rstrip("=")
+            .lower()
+        )
+        display = "-".join(
+            raw[index : index + 5] for index in range(0, len(raw), 5)
+        )
         codes.append(display)
         db.add(
             TwoFactorRecoveryCode(
@@ -661,17 +726,63 @@ def generate_recovery_codes(db: Session, user: User) -> list[str]:
 
 def consume_recovery_code(db: Session, user: User, code: str) -> bool:
     now = datetime.now(UTC)
-    record = db.scalar(
-        select(TwoFactorRecoveryCode).where(
-            TwoFactorRecoveryCode.user_id == user.id,
-            TwoFactorRecoveryCode.code_hash == _hash_recovery_code(code),
+    records = list(
+        db.execute(
+            select(TwoFactorRecoveryCode).where(
+                TwoFactorRecoveryCode.user_id == user.id,
+                TwoFactorRecoveryCode.used_at.is_(None),
+            )
+        ).scalars()
+    )
+    matched = next(
+        (
+            record
+            for record in records
+            if _verify_recovery_hash(code, record.code_hash)
+        ),
+        None,
+    )
+    if matched is None:
+        return False
+    result = db.execute(
+        update(TwoFactorRecoveryCode)
+        .where(
+            TwoFactorRecoveryCode.id == matched.id,
             TwoFactorRecoveryCode.used_at.is_(None),
         )
+        .values(used_at=now)
     )
-    if record is None:
+    if result.rowcount != 1:
+        db.rollback()
         return False
-    record.used_at = now
     db.commit()
+    return True
+
+
+def verify_and_consume_totp(db: Session, user: User, code: str) -> bool:
+    """Verify a TOTP code and atomically consume its time step.
+
+    A code may only be accepted once per account: the conditional UPDATE fails
+    when another request already consumed the same (or a later) step, which
+    also makes concurrent replay attempts safe.
+    """
+    if not user.totp_secret:
+        return False
+    step = matching_step(decrypt_secret(user.totp_secret), code)
+    if step is None:
+        return False
+    result = db.execute(
+        update(User)
+        .where(User.id == user.id)
+        .where(
+            (User.totp_last_used_step.is_(None))
+            | (User.totp_last_used_step < step)
+        )
+        .values(totp_last_used_step=step)
+    )
+    if result.rowcount != 1:
+        return False
+    user.totp_last_used_step = step
     return True
 
 
@@ -717,7 +828,7 @@ def user_payload(user: User, *, now: datetime | None = None) -> dict:
 
 
 def client_ip(request: Any) -> str | None:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()[:64]
-    return request.client.host[:64] if request.client else None
+    # Imported lazily to keep the auth <-> rate_limit module graph simple.
+    from app.services.rate_limit import resolve_client_ip
+
+    return resolve_client_ip(request)
