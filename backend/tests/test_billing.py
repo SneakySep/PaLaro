@@ -1082,3 +1082,472 @@ def test_failed_refunds_are_excluded_from_revenue(db_session) -> None:
     assert summary["gross_30d_cents"] == 79900
     assert summary["refunded_30d_cents"] == 1500
     assert summary["refunds_30d"] == 1
+
+
+def test_manual_refund_is_recorded_immediately_and_cannot_exceed_balance(
+    db_session,
+) -> None:
+    ensure_default_plans(db_session)
+    user = _user(db_session, "manualrefund@example.com", plan_key="starter")
+    payment = _create_paid_payment(db_session, user)
+    payment.provider = "manual"
+    payment.provider_payment_id = None
+    db_session.commit()
+
+    partial = billing.refund_payment(
+        db_session,
+        payment,
+        amount_cents=20000,
+        reason="bank reversal",
+        admin_user_id=user.id,
+    )
+    assert partial.status == "recorded"
+    assert partial.provider_refund_id is None
+    db_session.expire_all()
+    refreshed_payment = db_session.get(Payment, payment.id)
+    assert refreshed_payment is not None
+    assert refreshed_payment.refunded_cents == 20000
+    invoice = db_session.get(Invoice, refreshed_payment.invoice_id)
+    assert invoice is not None and invoice.amount_refunded_cents == 20000
+    entitlement = db_session.scalar(
+        select(Entitlement).where(Entitlement.user_id == user.id)
+    )
+    assert entitlement is not None
+    assert ensure_utc(entitlement.ends_at) > datetime.now(UTC)
+
+    remainder = billing.refund_payment(
+        db_session,
+        refreshed_payment,
+        amount_cents=59900,
+        reason="remaining balance",
+    )
+    assert remainder.status == "recorded"
+    db_session.expire_all()
+    fully_refunded = db_session.get(Payment, payment.id)
+    assert fully_refunded is not None
+    assert fully_refunded.refunded_cents == 79900
+    revoked = db_session.get(Entitlement, entitlement.id)
+    assert revoked is not None
+    assert ensure_utc(revoked.ends_at) <= datetime.now(UTC)
+
+    with pytest.raises(billing.BillingError) as exc_info:
+        billing.refund_payment(
+            db_session,
+            fully_refunded,
+            amount_cents=1,
+            reason="over refund",
+        )
+    assert exc_info.value.code == "invalid_refund"
+
+
+def test_subscription_invoice_refund_revokes_period_and_stops_renewal(
+    client, db_session, monkeypatch
+) -> None:
+    _enable_billing(monkeypatch)
+    ensure_default_plans(db_session)
+    user = _user(
+        db_session, "subrefund@example.com", plan_key="starter", expires_in=None
+    )
+
+    # A one-time pass first gives the user an independent 30-day entitlement.
+    order = CheckoutSession(
+        user_id=user.id,
+        plan_id=_plan(db_session, "starter").id,
+        provider="manual",
+        stripe_session_id="cs_manual_pass_before_sub",
+        status="open",
+        amount_cents=15000,
+        currency="PHP",
+        access_days=30,
+    )
+    db_session.add(order)
+    db_session.commit()
+    db_session.refresh(order)
+    assert billing._extend_pass(
+        db_session,
+        order,
+        provider_payment_id=None,
+        method="manual",
+        event_type="test",
+    )
+    db_session.expire_all()
+    pass_entitlement = db_session.scalar(
+        select(Entitlement).where(
+            Entitlement.user_id == user.id,
+            Entitlement.subscription_id.is_(None),
+        )
+    )
+    assert pass_entitlement is not None and pass_entitlement.ends_at is not None
+    pass_end = ensure_utc(pass_entitlement.ends_at)
+
+    now = datetime.now(UTC)
+    start = int(now.timestamp())
+    end = int((now + timedelta(days=60)).timestamp())
+    period_end = datetime.fromtimestamp(end, tz=UTC)
+    subscription = Subscription(
+        user_id=user.id,
+        plan_id=_plan(db_session, "pro").id,
+        provider="stripe",
+        provider_customer_id="cus_sub_refund",
+        provider_subscription_id="sub_refund_invoice",
+        status="incomplete",
+    )
+    db_session.add(subscription)
+    db_session.commit()
+    db_session.refresh(subscription)
+
+    sync_event = {
+        "id": "evt_sub_sync_refund",
+        "type": "customer.subscription.updated",
+        "data": {
+            "object": {
+                "id": "sub_refund_invoice",
+                "customer": "cus_sub_refund",
+                "status": "active",
+                "start_date": start,
+                "current_period_end": end,
+                "cancel_at_period_end": False,
+            }
+        },
+    }
+    assert _post_webhook(client, sync_event).status_code == 200
+
+    invoice_event = {
+        "id": "evt_inv_refund_sub",
+        "type": "invoice.paid",
+        "data": {
+            "object": {
+                "id": "in_refund_sub",
+                "subscription": "sub_refund_invoice",
+                "payment_intent": "pi_inv_refund",
+                "amount_paid": 79900,
+                "subtotal": 79900,
+                "tax": 0,
+                "total": 79900,
+                "currency": "php",
+                "lines": {"data": [{"period": {"start": start, "end": end}}]},
+                "status_transitions": {"paid_at": start},
+            }
+        },
+    }
+    assert _post_webhook(client, invoice_event).status_code == 200
+    db_session.expire_all()
+    invoice_payment = db_session.scalar(
+        select(Payment).where(Payment.provider_payment_id == "pi_inv_refund")
+    )
+    assert invoice_payment is not None
+    refreshed_user = db_session.get(User, user.id)
+    assert refreshed_user is not None
+    assert ensure_utc(refreshed_user.access_expires_at) == period_end
+
+    monkeypatch.setattr(
+        billing,
+        "_stripe_post",
+        lambda *a, **k: {"id": "re_sub_full", "status": "succeeded"},
+    )
+    refund = billing.refund_payment(
+        db_session,
+        invoice_payment,
+        amount_cents=invoice_payment.amount_cents,
+        reason="refunded subscription month",
+        admin_user_id=user.id,
+    )
+    assert refund.status == "processed"
+    assert refund.provider_refund_id == "re_sub_full"
+
+    db_session.expire_all()
+    subscription_entitlement = db_session.scalar(
+        select(Entitlement).where(Entitlement.subscription_id == subscription.id)
+    )
+    assert subscription_entitlement is not None
+    assert ensure_utc(subscription_entitlement.ends_at) <= datetime.now(UTC)
+
+    remaining_pass = db_session.get(Entitlement, pass_entitlement.id)
+    assert remaining_pass is not None
+    assert ensure_utc(remaining_pass.ends_at) == pass_end
+
+    refunded_user = db_session.get(User, user.id)
+    assert refunded_user is not None
+    assert ensure_utc(refunded_user.access_expires_at) == pass_end
+    assert ensure_utc(refunded_user.access_expires_at) < period_end
+
+    stopped_subscription = db_session.get(Subscription, subscription.id)
+    assert stopped_subscription is not None
+    assert stopped_subscription.cancel_at_period_end is True
+
+
+def test_stale_refund_webhooks_never_downgrade_a_processed_refund(
+    client, db_session, monkeypatch
+) -> None:
+    _enable_billing(monkeypatch)
+    ensure_default_plans(db_session)
+    user = _user(db_session, "stale@example.com", plan_key="starter")
+    payment = _create_paid_payment(db_session, user)
+    pending = Refund(
+        user_id=user.id,
+        payment_id=payment.id,
+        invoice_id=payment.invoice_id,
+        provider="stripe",
+        amount_cents=79900,
+        currency="PHP",
+        reason="race",
+        status="pending",
+    )
+    payment.refunded_cents = 79900
+    db_session.add(pending)
+    db_session.commit()
+    db_session.refresh(pending)
+
+    succeeded = {
+        "id": "evt_refund_success_once",
+        "type": "refund.updated",
+        "data": {
+            "object": {
+                "id": "re_stale_1",
+                "status": "succeeded",
+                "amount": 79900,
+                "metadata": {"palaro_refund_id": str(pending.id)},
+            }
+        },
+    }
+    first = _post_webhook(client, succeeded)
+    assert first.status_code == 200
+    assert first.json()["applied"] is True
+
+    for index, event_type in enumerate(
+        ("refund.updated", "refund.failed"), start=1
+    ):
+        stale = {
+            "id": f"evt_refund_stale_{index}",
+            "type": event_type,
+            "data": {
+                "object": {
+                    "id": "re_stale_1",
+                    "status": "failed" if event_type == "refund.failed" else "pending",
+                    "amount": 79900,
+                }
+            },
+        }
+        response = _post_webhook(client, stale)
+        assert response.status_code == 200
+        assert response.json()["applied"] is False
+
+    unknown = {
+        "id": "evt_refund_unknown",
+        "type": "refund.failed",
+        "data": {"object": {"id": "re_missing", "status": "failed", "amount": 100}},
+    }
+    missing = _post_webhook(client, unknown)
+    assert missing.status_code == 200
+    assert missing.json()["applied"] is False
+
+    db_session.expire_all()
+    refund = db_session.get(Refund, pending.id)
+    assert refund is not None
+    assert refund.status == "processed"
+    assert refund.provider_refund_id == "re_stale_1"
+    refreshed_payment = db_session.get(Payment, payment.id)
+    assert refreshed_payment is not None
+    assert refreshed_payment.refunded_cents == 79900
+    ignored = db_session.scalar(
+        select(WebhookEvent).where(WebhookEvent.event_id == "evt_refund_unknown")
+    )
+    assert ignored is not None and ignored.status == "ignored"
+
+
+def test_failed_refund_is_rerecorded_pending_only_within_remaining_balance(
+    client, db_session, monkeypatch
+) -> None:
+    _enable_billing(monkeypatch)
+    ensure_default_plans(db_session)
+    user = _user(db_session, "rereserve@example.com", plan_key="starter")
+    payment = _create_paid_payment(db_session, user)
+    payment.refunded_cents = 70000
+    too_large = Refund(
+        user_id=user.id,
+        payment_id=payment.id,
+        invoice_id=payment.invoice_id,
+        provider="stripe",
+        provider_refund_id="re_retry_too_large",
+        amount_cents=20000,
+        currency="PHP",
+        reason="first attempt failed",
+        status="failed",
+    )
+    db_session.add(too_large)
+    db_session.commit()
+    db_session.refresh(too_large)
+
+    rejected_event = {
+        "id": "evt_rereserve_rejected",
+        "type": "refund.updated",
+        "data": {
+            "object": {
+                "id": "re_retry_too_large",
+                "status": "pending",
+                "amount": 20000,
+            }
+        },
+    }
+    rejected = _post_webhook(client, rejected_event)
+    assert rejected.status_code == 200
+    assert rejected.json()["applied"] is False
+    db_session.expire_all()
+    still_failed = db_session.get(Refund, too_large.id)
+    assert still_failed is not None and still_failed.status == "failed"
+    payment_after = db_session.get(Payment, payment.id)
+    assert payment_after is not None and payment_after.refunded_cents == 70000
+
+    allowed = Refund(
+        user_id=user.id,
+        payment_id=payment.id,
+        invoice_id=payment.invoice_id,
+        provider="stripe",
+        amount_cents=5000,
+        currency="PHP",
+        reason="smaller retry",
+        status="failed",
+    )
+    db_session.add(allowed)
+    db_session.commit()
+    db_session.refresh(allowed)
+    retry_event = {
+        "id": "evt_rereserve_allowed",
+        "type": "refund.updated",
+        "data": {
+            "object": {
+                "id": "re_retry_allowed",
+                "status": "pending",
+                "amount": 5000,
+                "metadata": {"palaro_refund_id": str(allowed.id)},
+            }
+        },
+    }
+    accepted = _post_webhook(client, retry_event)
+    assert accepted.status_code == 200
+    assert accepted.json()["applied"] is True
+    db_session.expire_all()
+    reserved = db_session.get(Refund, allowed.id)
+    assert reserved is not None
+    assert reserved.status == "pending"
+    assert reserved.provider_refund_id == "re_retry_allowed"
+    payment_reserved = db_session.get(Payment, payment.id)
+    assert payment_reserved is not None
+    assert payment_reserved.refunded_cents == 75000
+
+
+def test_invoice_payment_failure_and_recovery_updates_subscription(
+    client, db_session, monkeypatch
+) -> None:
+    _enable_billing(monkeypatch)
+    ensure_default_plans(db_session)
+    user = _user(db_session, "dunning@example.com", plan_key="starter")
+    now = datetime.now(UTC)
+    start = int(now.timestamp())
+    end = int((now + timedelta(days=30)).timestamp())
+    period_end = datetime.fromtimestamp(end, tz=UTC)
+    subscription = Subscription(
+        user_id=user.id,
+        plan_id=_plan(db_session, "pro").id,
+        provider="stripe",
+        provider_customer_id="cus_dunning",
+        provider_subscription_id="sub_dunning",
+        status="active",
+        current_period_start=datetime.fromtimestamp(start, tz=UTC),
+        current_period_end=datetime.fromtimestamp(end, tz=UTC),
+    )
+    db_session.add(subscription)
+    db_session.commit()
+    db_session.refresh(subscription)
+
+    failed_event = {
+        "id": "evt_invoice_failed_dun",
+        "type": "invoice.payment_failed",
+        "data": {
+            "object": {
+                "id": "in_dunning_1",
+                "subscription": "sub_dunning",
+                "amount_due": 79900,
+                "amount_paid": 0,
+                "subtotal": 79900,
+                "tax": 0,
+                "total": 79900,
+                "currency": "php",
+            }
+        },
+    }
+    assert _post_webhook(client, failed_event).status_code == 200
+    db_session.expire_all()
+    past_due = db_session.get(Subscription, subscription.id)
+    assert past_due is not None and past_due.status == "past_due"
+    failed_invoice = db_session.scalar(
+        select(Invoice).where(Invoice.provider_invoice_id == "in_dunning_1")
+    )
+    assert failed_invoice is not None
+    assert failed_invoice.status == "open"
+    assert failed_invoice.total_cents == 79900
+    assert (
+        db_session.scalar(
+            select(Payment).where(Payment.user_id == user.id)
+        )
+        is None
+    )
+
+    paid_event = {
+        "id": "evt_invoice_paid_dun",
+        "type": "invoice.paid",
+        "data": {
+            "object": {
+                "id": "in_dunning_1",
+                "subscription": "sub_dunning",
+                "payment_intent": "pi_dunning_recovered",
+                "amount_paid": 79900,
+                "subtotal": 79900,
+                "tax": 0,
+                "total": 79900,
+                "currency": "php",
+                "lines": {"data": [{"period": {"start": start, "end": end}}]},
+                "status_transitions": {"paid_at": start},
+            }
+        },
+    }
+    assert _post_webhook(client, paid_event).status_code == 200
+    db_session.expire_all()
+    recovered_invoice = db_session.get(Invoice, failed_invoice.id)
+    assert recovered_invoice is not None
+    assert recovered_invoice.status == "paid"
+    assert recovered_invoice.amount_paid_cents == 79900
+    payment = db_session.scalar(
+        select(Payment).where(
+            Payment.provider_payment_id == "pi_dunning_recovered"
+        )
+    )
+    assert payment is not None
+    assert payment.amount_cents == 79900
+    entitlement = db_session.scalar(
+        select(Entitlement).where(Entitlement.subscription_id == subscription.id)
+    )
+    assert entitlement is not None
+    assert ensure_utc(entitlement.ends_at) == period_end
+
+    recovered_event = {
+        "id": "evt_sub_recovered_dun",
+        "type": "customer.subscription.updated",
+        "data": {
+            "object": {
+                "id": "sub_dunning",
+                "customer": "cus_dunning",
+                "status": "active",
+                "start_date": start,
+                "current_period_end": end,
+                "cancel_at_period_end": False,
+            }
+        },
+    }
+    assert _post_webhook(client, recovered_event).status_code == 200
+    db_session.expire_all()
+    active = db_session.get(Subscription, subscription.id)
+    assert active is not None and active.status == "active"
+    recovered_user = db_session.get(User, user.id)
+    assert recovered_user is not None
+    assert ensure_utc(recovered_user.access_expires_at) == period_end
