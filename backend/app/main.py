@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging
+from app.core.observability import RequestObservabilityMiddleware
 from app.services.live_sync import run_live_sync_loop
 
 
@@ -28,7 +29,7 @@ async def lifespan(app: FastAPI):
 
 
 def create_app() -> FastAPI:
-    configure_logging()
+    configure_logging(settings.log_level, json_format=settings.log_json)
     docs_enabled = settings.enable_docs
     app = FastAPI(
         title=settings.app_name,
@@ -77,6 +78,10 @@ def create_app() -> FastAPI:
             docs_csp if is_docs else api_csp
         )
         return response
+
+    # Added last so it wraps the security-header middleware and every
+    # response (including 4xx/5xx from routes) gets a request ID and log line.
+    app.add_middleware(RequestObservabilityMiddleware)
 
     app.include_router(api_router, prefix="/api")
 

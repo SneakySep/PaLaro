@@ -95,8 +95,8 @@ function HealthCard({
 
 function PanelSkeleton() {
   return (
-    <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-4">
-      {Array.from({ length: 4 }).map((_, index) => (
+    <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
+      {Array.from({ length: 6 }).map((_, index) => (
         <div key={index} className="rounded-xl border border-line p-3.5">
           <div className="skeleton h-2.5 w-16 rounded" />
           <div className="skeleton mt-3 h-3 w-full rounded" />
@@ -158,7 +158,7 @@ export function AdminHealthPanel() {
         </div>
       ) : (
         <>
-          <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
             <HealthCard
               label="Slate"
               status={health.scoreboard.status}
@@ -196,6 +196,22 @@ export function AdminHealthPanel() {
               } · player availability AUC ${
                 health.models.player.availability_roc_auc ?? "—"
               }`}
+            />
+            <HealthCard
+              label="Email outbox"
+              status={health.email.status}
+              detail={health.email.detail}
+              meta={`${health.email.sent_24h} sent in 24h · ${
+                health.email.smtp_configured
+                  ? "SMTP configured"
+                  : "SMTP not configured"
+              }`}
+            />
+            <HealthCard
+              label="Billing"
+              status={health.billing.status}
+              detail={health.billing.detail}
+              meta={`${health.billing.active_subscriptions} active · ${health.billing.past_due_subscriptions} past due · ${health.billing.failed_refunds} failed refunds`}
             />
           </div>
 

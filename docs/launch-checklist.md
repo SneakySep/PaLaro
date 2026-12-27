@@ -89,8 +89,11 @@ item or write down why it does not apply.
 - [ ] Closed-account purge cron runs daily and logs to
       `/var/log/palaro/account-purge.log`.
 - [ ] Uptime Kuma probes `/health/ready` and alerts to a monitored channel.
+- [ ] `LOG_JSON=true`, request IDs appear in logs, and failed/stale email or
+      billing checks in Admin health are green.
 - [ ] Error reporting (GlitchTip or equivalent) receives a deliberate test error.
 - [ ] Disk, memory, and certificate alerts configured.
+- [ ] API and web containers run as non-root users.
 - [ ] Log rotation configured for Docker and Caddy.
 - [ ] Rollback plan: previous image tag, `git checkout` commit, database backup
       timestamp, and who can execute it.

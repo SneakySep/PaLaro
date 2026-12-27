@@ -130,6 +130,16 @@ class Settings(BaseSettings):
     paymongo_webhook_secret: str = ""
     stripe_portal_return_url: str = ""
 
+    # ---- Observability ----
+    # Request logs are always emitted with an X-Request-ID; set LOG_JSON=true
+    # to emit one JSON object per line for log shippers and alert rules.
+    log_level: str = "INFO"
+    log_json: bool = False
+    # Requests slower than this are logged at WARNING with slow=true.
+    slow_request_ms: int = 2000
+    # Admin health reports an error when queued mail is older than this.
+    email_stuck_minutes: int = 30
+
     # ML
     model_version: str = "0.1.0"
     model_artifact_path: str = "ml/model_artifacts/xgb_model.ubj"

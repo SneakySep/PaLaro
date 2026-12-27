@@ -293,6 +293,8 @@ Before announcing the launch, run this on the production origin:
 The script runs inside the API container so it shares the database connection
 and Python environment. Its log and report are written to the bind-mounted
 `backend/ml/reports/odds_sync/`, which is what the admin health panel reads.
+The API container runs as uid `10001`, so make the host directory writable by
+that uid once:
 
 ```bash
 chmod +x /opt/palaro/deploy/palaro-cron.sh
@@ -303,6 +305,11 @@ Add one line (13:15 UTC is morning in the US):
 
 ```cron
 15 13 * * * /opt/palaro/deploy/palaro-cron.sh
+```
+
+```bash
+sudo mkdir -p /opt/palaro/backend/ml/reports/odds_sync
+sudo chown -R 10001:10001 /opt/palaro/backend/ml/reports
 ```
 
 `deploy/palaro-cron.sh` writes to `/var/log/palaro/odds-snapshot.log`. The inner
@@ -370,17 +377,32 @@ restored is only a hope.
 
 - **Uptime Kuma** (self-hosted, separate container or host): probe
   `https://<domain>/health/ready` every minute and alert to email/Telegram.
-- **GlitchTip** (self-hosted Sentry-compatible): point the API and Next.js
-  error reporting at it if you enable a DSN. Never send passwords, cookies, or
-  payment payloads.
+  `/health/live` skips database access for process-level checks.
+- **Admin health panel**: the Admin overview polls `/api/v1/admin/health` every
+  minute for slate, odds, scheduler, model, account, email outbox, and billing
+  status. Email shows an error when queued mail is older than
+  `EMAIL_STUCK_MINUTES` or SMTP is unconfigured; billing shows an error for
+  failed webhooks and a warning for stale webhooks, `past_due` subscriptions,
+  or failed refunds.
+- **Logs**: the API logs one line per request with method, path, status,
+  duration, client IP, and `X-Request-ID` (echoed on responses). Health probes
+  log at DEBUG, 4xx at WARNING, 5xx at ERROR, and slow requests
+  (`SLOW_REQUEST_MS`) at WARNING. Set `LOG_JSON=true` to emit one JSON object
+  per line for a log shipper. `docker compose logs` is ephemeral by default,
+  so ship API and Caddy logs to a file or log service and rotate them. Keep
+  audit events long enough for billing and security investigations.
+- **Error tracking (optional)**: GlitchTip/Sentry-compatible SDK integration
+  is not bundled; if you add one, scrub passwords, cookies, session tokens, and
+  payment payloads before sending events.
 - **Umami** (self-hosted, optional): the backend already records funnel events
   in `analytics_events`; the admin Funnel tab reads them. If you add client
   analytics, keep it privacy-respecting and disclose it in the Privacy Policy.
-- **Logs**: `docker compose logs` is ephemeral by default. Ship API and Caddy
-  logs to a file or log service, and rotate them. Keep audit events long enough
-  for billing and security investigations.
-- **Alerts to wire**: failed webhooks, `past_due` subscriptions, `/health/ready`
-  failures, disk above 80%, and certificate expiry.
+- **Alerts to wire** (from logs or Admin health): failed webhooks, `past_due`
+  subscriptions, stale email outbox (`email_outbox` queued/failed rows),
+  `/health/ready` failures, disk above 80%, and certificate expiry.
+- **Containers**: the API image runs as unprivileged uid `10001` (`palaro`) and
+  the web image as the `nextjs` user. Bind-mounted model/report directories
+  must stay readable by uid `10001`; keep `.env.production` mode `600`.
 
 ## 7. Updates
 

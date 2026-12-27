@@ -19,8 +19,16 @@ COPY app ./app
 COPY scripts ./scripts
 
 # Model artifacts and reports are bind-mounted in production compose so a
-# retrain or odds snapshot survives container replacement.
-RUN mkdir -p /app/ml/model_artifacts /app/ml/reports
+# retrain or odds snapshot survives container replacement. Run the API as an
+# unprivileged user so a traversal/RCE bug cannot write to the app code or
+# install packages.
+RUN groupadd --system --gid 10001 palaro \
+    && useradd --system --uid 10001 --gid palaro --home-dir /app \
+        --shell /usr/sbin/nologin palaro \
+    && mkdir -p /app/ml/model_artifacts /app/ml/reports \
+    && chown -R palaro:palaro /app
+
+USER palaro
 
 EXPOSE 8000
 

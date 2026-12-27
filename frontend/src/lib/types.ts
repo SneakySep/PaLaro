@@ -807,6 +807,24 @@ export interface AdminAccountHealth {
   suspended: number;
 }
 
+export interface AdminEmailHealth extends AdminHealthCheck {
+  queued: number;
+  failed: number;
+  sent_24h: number;
+  oldest_queued_at: string | null;
+  oldest_queued_minutes: number | null;
+  smtp_configured: boolean;
+  stuck_minutes: number;
+}
+
+export interface AdminBillingHealth extends AdminHealthCheck {
+  active_subscriptions: number;
+  past_due_subscriptions: number;
+  failed_webhooks: number;
+  stale_webhooks: number;
+  failed_refunds: number;
+}
+
 export interface AdminSystemHealth {
   generated_at: string;
   overall: AdminHealthStatus;
@@ -815,4 +833,6 @@ export interface AdminSystemHealth {
   scheduler: AdminSchedulerHealth;
   models: AdminModelsHealth;
   accounts: AdminAccountHealth;
+  email: AdminEmailHealth;
+  billing: AdminBillingHealth;
 }

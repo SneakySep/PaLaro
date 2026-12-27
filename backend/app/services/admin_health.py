@@ -19,8 +19,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.models.account import EmailOutbox
 from app.models.auth import User
+from app.models.billing import Refund, Subscription, WebhookEvent
 from app.models.game import Game
+from app.services.mail import mail_configured
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 REPORT_DIR = BACKEND_ROOT / "ml" / "reports" / "odds_sync"
@@ -474,6 +477,150 @@ def _account_health(db: Session, now: datetime) -> dict[str, int]:
     return counts
 
 
+def _email_health(db: Session, now: datetime) -> dict[str, Any]:
+    """Outbox backlog and SMTP readiness for transactional email."""
+    rows = db.execute(
+        select(EmailOutbox.status, func.count()).group_by(EmailOutbox.status)
+    ).all()
+    counts = {str(status): int(count) for status, count in rows}
+    queued = counts.get("queued", 0)
+    failed = counts.get("failed", 0)
+    sent_24h = (
+        db.scalar(
+            select(func.count())
+            .select_from(EmailOutbox)
+            .where(
+                EmailOutbox.status == "sent",
+                EmailOutbox.sent_at >= now - timedelta(days=1),
+            )
+        )
+        or 0
+    )
+    oldest_queued = _as_utc(
+        db.scalar(
+            select(func.min(EmailOutbox.created_at)).where(
+                EmailOutbox.status == "queued"
+            )
+        )
+    )
+    oldest_minutes = (
+        max(0, int((now - oldest_queued).total_seconds() // 60))
+        if oldest_queued is not None
+        else None
+    )
+    configured = mail_configured()
+    stuck_minutes = max(1, settings.email_stuck_minutes)
+    stuck_after = timedelta(minutes=stuck_minutes)
+
+    if not configured and (queued or failed):
+        status = "error"
+        detail = (
+            f"SMTP is not configured; {queued + failed} email(s) cannot be "
+            "delivered."
+        )
+    elif oldest_queued is not None and now - oldest_queued > stuck_after:
+        status = "error"
+        detail = (
+            f"{queued} email(s) queued; oldest waiting {oldest_minutes}m "
+            "(the outbox flush cron may not be running)."
+        )
+    elif failed:
+        status = "warning"
+        detail = f"{failed} email(s) failed delivery and await retry."
+    elif queued:
+        status = "ok"
+        detail = f"{queued} email(s) queued for delivery."
+    else:
+        status = "ok"
+        detail = f"Outbox clear; {sent_24h} sent in the last 24h."
+
+    return {
+        "status": status,
+        "detail": detail,
+        "queued": queued,
+        "failed": failed,
+        "sent_24h": int(sent_24h),
+        "oldest_queued_at": (
+            oldest_queued.isoformat() if oldest_queued is not None else None
+        ),
+        "oldest_queued_minutes": oldest_minutes,
+        "smtp_configured": configured,
+        "stuck_minutes": stuck_minutes,
+    }
+
+
+def _billing_health(db: Session, now: datetime) -> dict[str, Any]:
+    """Failed webhooks, past-due subscriptions, and refunds needing attention."""
+    subscription_rows = db.execute(
+        select(Subscription.status, func.count()).group_by(Subscription.status)
+    ).all()
+    subscriptions = {
+        str(status): int(count) for status, count in subscription_rows
+    }
+    active = (
+        subscriptions.get("active", 0)
+        + subscriptions.get("trialing", 0)
+    )
+    past_due = subscriptions.get("past_due", 0) + subscriptions.get("unpaid", 0)
+
+    webhook_rows = db.execute(
+        select(WebhookEvent.status, func.count()).group_by(WebhookEvent.status)
+    ).all()
+    webhooks = {str(status): int(count) for status, count in webhook_rows}
+    failed_webhooks = webhooks.get("failed", 0)
+    stale_webhooks = (
+        db.scalar(
+            select(func.count())
+            .select_from(WebhookEvent)
+            .where(
+                WebhookEvent.status == "received",
+                WebhookEvent.received_at < now - timedelta(minutes=15),
+            )
+        )
+        or 0
+    )
+    failed_refunds = (
+        db.scalar(
+            select(func.count())
+            .select_from(Refund)
+            .where(Refund.status == "failed")
+        )
+        or 0
+    )
+
+    if failed_webhooks:
+        status = "error"
+        detail = (
+            f"{failed_webhooks} failed webhook(s) need replay from Revenue -> "
+            "Webhooks."
+        )
+    elif stale_webhooks:
+        status = "warning"
+        detail = (
+            f"{stale_webhooks} webhook(s) stuck in progress for over 15m; "
+            "replay them from Revenue -> Webhooks if the provider did not retry."
+        )
+    elif past_due:
+        status = "warning"
+        detail = f"{past_due} subscription(s) are past due."
+    elif failed_refunds:
+        status = "warning"
+        detail = f"{failed_refunds} refund(s) failed and need attention."
+    else:
+        status = "ok"
+        detail = f"No failed webhooks; {active} active subscription(s)."
+
+    return {
+        "status": status,
+        "detail": detail,
+        "active_subscriptions": active,
+        "past_due_subscriptions": past_due,
+        "failed_webhooks": failed_webhooks,
+        "stale_webhooks": int(stale_webhooks),
+        "failed_refunds": failed_refunds,
+    }
+
+
 def get_admin_health(db: Session) -> dict[str, Any]:
     """A single payload for the admin health panel."""
     now = datetime.now(UTC)
@@ -482,6 +629,8 @@ def get_admin_health(db: Session) -> dict[str, Any]:
     scheduler = _scheduler_health(now)
     models = _model_health(now)
     accounts = _account_health(db, now)
+    email = _email_health(db, now)
+    billing = _billing_health(db, now)
 
     return {
         "generated_at": now.isoformat(),
@@ -490,12 +639,16 @@ def get_admin_health(db: Session) -> dict[str, Any]:
             odds["status"],
             scheduler["status"],
             models["status"],
+            email["status"],
+            billing["status"],
         ),
         "scoreboard": scoreboard,
         "odds": odds,
         "scheduler": scheduler,
         "models": models,
         "accounts": accounts,
+        "email": email,
+        "billing": billing,
     }
 
 

@@ -783,6 +783,8 @@ def test_admin_health_reports_pipeline_state_and_missing_files(
         "scheduler",
         "models",
         "accounts",
+        "email",
+        "billing",
     } <= set(body)
     assert body["accounts"]["total"] >= 1
     assert body["scoreboard"]["horizon_days"] >= 1
