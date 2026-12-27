@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import get_authenticated_user, require_csrf
 from app.core.config import settings
@@ -281,19 +282,19 @@ def resume(
         raise _billing_error(exc) from exc
 
 
-async def _handle_webhook(
-    request: Request, db: Session, provider: str
+def _handle_webhook_sync(
+    db: Session, provider: str, payload: bytes, signature_header: str | None
 ) -> dict:
-    payload = await request.body()
+    """Verify and apply one webhook off the event loop.
+
+    The billing service uses synchronous SQLAlchemy and httpx clients, so this
+    work runs in FastAPI's worker threadpool instead of blocking the server.
+    """
     try:
         if provider == "paymongo":
-            event = verify_paymongo_webhook(
-                payload, request.headers.get("paymongo-signature")
-            )
+            event = verify_paymongo_webhook(payload, signature_header)
         else:
-            event = verify_webhook(
-                payload, request.headers.get("stripe-signature")
-            )
+            event = verify_webhook(payload, signature_header)
     except BillingError as exc:
         logger.warning("%s webhook rejected: %s", provider, exc.code)
         raise _billing_error(exc) from exc
@@ -306,6 +307,19 @@ async def _handle_webhook(
 
     logger.info("%s webhook applied=%s", provider, applied)
     return {"received": True, "applied": applied}
+
+
+async def _handle_webhook(
+    request: Request, db: Session, provider: str
+) -> dict:
+    payload = await request.body()
+    if provider == "paymongo":
+        signature_header = request.headers.get("paymongo-signature")
+    else:
+        signature_header = request.headers.get("stripe-signature")
+    return await run_in_threadpool(
+        _handle_webhook_sync, db, provider, payload, signature_header
+    )
 
 
 @router.post("/billing/webhook")

@@ -881,7 +881,9 @@ def admin_replay_webhook(
         )
     if record.status == "processed":
         return {"applied": False, "status": "already_processed"}
-    record.status = "received"
+    # Reset to failed so apply_event treats this as an operator-triggered
+    # retry (including stale "received" rows left by a crashed worker).
+    record.status = "failed"
     record.last_error = ""
     db.commit()
     try:
