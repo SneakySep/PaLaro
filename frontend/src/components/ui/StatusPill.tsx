@@ -15,7 +15,7 @@ const TONES: Record<string, string> = {
 export function StatusPill({ status, className = "" }: StatusPillProps) {
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em] ${
+      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.1em] ${
         TONES[status] ?? TONES.pending
       } ${className}`}
     >

@@ -70,7 +70,7 @@ function NavLinks({ mobile = false }: { mobile?: boolean }) {
             {item.label}
             {active && (
               <span
-                className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-signal lg:inset-x-4"
+                className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-court lg:inset-x-4"
                 aria-hidden="true"
               />
             )}
@@ -109,7 +109,7 @@ function ApiStatus() {
 
   return (
     <span
-      className="hidden items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-[10px] font-semibold text-muted sm:inline-flex"
+      className="hidden items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-semibold text-muted sm:inline-flex"
       title={
         state === "ok"
           ? `API v${healthQuery.data?.version}`
@@ -141,7 +141,7 @@ function ApiStatus() {
  * App chrome: the slim league strip plus the main navigation.
  *
  * The strip carries the account's access state and plan, while the white bar
- * stays close to an NBA broadcast header: wordmark, flat nav, red active rule.
+ * stays close to an NBA broadcast header: wordmark, flat nav, blue active rule.
  */
 export function SiteHeader() {
   const { user } = useAuth();
@@ -156,18 +156,18 @@ export function SiteHeader() {
     user == null
       ? null
       : user.status === "active"
-        ? { label: "Access active", dot: "bg-[#54d39a]" }
+        ? { label: "Access active", dot: "bg-positive" }
         : user.status === "expired"
-          ? { label: "Access ended", dot: "bg-[#e6b450]" }
+          ? { label: "Access ended", dot: "bg-gold" }
           : user.status === "scheduled"
-            ? { label: "Access scheduled", dot: "bg-[#e6b450]" }
+            ? { label: "Access scheduled", dot: "bg-gold" }
             : user.status === "inactive"
-              ? { label: "No active plan", dot: "bg-white/40" }
+              ? { label: "No active plan", dot: "bg-league-muted/50" }
               : user.status === "pending_verification"
-                ? { label: "Verify email", dot: "bg-[#e6b450]" }
+                ? { label: "Verify email", dot: "bg-gold" }
                 : {
                     label: user.status.replace(/_/g, " "),
-                    dot: "bg-[#e45454]",
+                    dot: "bg-signal",
                   };
   const accessDetail =
     user == null
@@ -190,13 +190,13 @@ export function SiteHeader() {
     <header className="sticky top-0 z-40 border-b border-line bg-surface/90 backdrop-blur-xl">
       <div className="bg-league text-league-ink">
         <div className="mx-auto flex h-7 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-8">
-          <p className="truncate text-[9px] font-semibold uppercase tracking-[0.18em] text-league-muted">
+          <p className="truncate text-[11px] font-semibold uppercase tracking-[0.18em] text-league-muted">
             <span className="sm:hidden">NBA · Predictions</span>
             <span className="hidden sm:inline">
               NBA predictions · Built for the Philippines
             </span>
           </p>
-          <div className="flex shrink-0 items-center gap-3 text-[9px] font-semibold uppercase tracking-[0.14em]">
+          <div className="flex shrink-0 items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.14em]">
             {user && access && (
               <>
                 <span className="inline-flex items-center gap-1.5">
@@ -209,7 +209,7 @@ export function SiteHeader() {
                 <span className="hidden text-league-muted sm:inline">
                   {accessDetail}
                 </span>
-                <span className="rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[9px] font-bold tracking-[0.12em]">
+                <span className="rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[11px] font-bold tracking-[0.12em]">
                   {user.plan.name}
                 </span>
               </>

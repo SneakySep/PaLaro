@@ -8,6 +8,13 @@ interface WinProbabilityBarProps {
   homeProb: number;
   homeTeam: string;
   awayTeam: string;
+  /** Show the break-even decimal odds implied by each side. */
+  showFairOdds?: boolean;
+}
+
+function fairOdds(prob: number): string {
+  if (!Number.isFinite(prob) || prob <= 0) return "—";
+  return (1 / prob).toFixed(2);
 }
 
 /**
@@ -21,6 +28,7 @@ export function WinProbabilityBar({
   homeProb,
   homeTeam,
   awayTeam,
+  showFairOdds = true,
 }: WinProbabilityBarProps) {
   const clamped = Math.min(Math.max(homeProb, 0), 1);
   const homePct = Math.round(clamped * 100);
@@ -44,7 +52,7 @@ export function WinProbabilityBar({
             style={{ backgroundColor: away.primary }}
             aria-hidden="true"
           />
-          <span className="truncate text-[10.5px] font-bold uppercase tracking-[0.12em] text-muted">
+          <span className="truncate text-[12px] font-bold uppercase tracking-[0.12em] text-muted">
             {awayTeam}
           </span>
         </div>
@@ -60,7 +68,7 @@ export function WinProbabilityBar({
             style={{ backgroundColor: home.primary }}
             aria-hidden="true"
           />
-          <span className="truncate text-[10.5px] font-bold uppercase tracking-[0.12em] text-muted">
+          <span className="truncate text-[12px] font-bold uppercase tracking-[0.12em] text-muted">
             {homeTeam}
           </span>
         </div>
@@ -84,7 +92,28 @@ export function WinProbabilityBar({
           animate={{ opacity: 1 }}
           transition={{ duration: 0.6 }}
         />
+        <span
+          className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-white/75"
+          aria-hidden="true"
+        />
       </div>
+
+      {showFairOdds && (
+        <div className="mt-1.5 flex items-baseline justify-between gap-2 text-[11px] text-muted">
+          <span>
+            Fair {awayTeam}{" "}
+            <span className="font-semibold tabular-nums text-ink">
+              {fairOdds(awayPct / 100)}
+            </span>
+          </span>
+          <span>
+            Fair {homeTeam}{" "}
+            <span className="font-semibold tabular-nums text-ink">
+              {fairOdds(homePct / 100)}
+            </span>
+          </span>
+        </div>
+      )}
     </div>
   );
 }

@@ -293,7 +293,7 @@ export function AdminView() {
           title="Users and access"
           description="Create accounts, set a plan and an access window, then send the single-use activation link. Sessions are revoked server-side when access is suspended or reset."
           action={
-            <div className="flex flex-wrap items-center gap-3 text-[10.5px] text-muted">
+            <div className="flex flex-wrap items-center gap-3 text-[12px] text-muted">
               <span>{users.length} listed</span>
               <span aria-hidden="true">·</span>
               <span>{plans.length} plans</span>
@@ -310,7 +310,7 @@ export function AdminView() {
 
         {twoFactorGate && (
           <section className="mt-5 rounded-lg border border-gold/30 bg-gold-soft p-4">
-            <p className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-gold">
+            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-gold">
               Two-factor required
             </p>
             <p className="mt-1 text-[11.5px] leading-5 text-ink">
@@ -340,7 +340,7 @@ export function AdminView() {
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-signal">
+                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-signal">
                   Single-use activation link
                 </p>
                 <p className="mt-1 text-[11.5px] font-medium text-ink">
@@ -351,11 +351,11 @@ export function AdminView() {
                   once.
                 </p>
                 {!invite.emailSent && invite.emailError && (
-                  <p className="mt-1 text-[10px] leading-4 text-signal">
+                  <p className="mt-1 text-[11px] leading-4 text-signal">
                     Email not sent: {invite.emailError}
                   </p>
                 )}
-                <p className="mt-2 break-all rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[10px] leading-5 text-ink">
+                <p className="mt-2 break-all rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[11px] leading-5 text-ink">
                   {invite.url}
                 </p>
               </div>
@@ -384,7 +384,7 @@ export function AdminView() {
               <h2 className="font-display mt-2 text-[22px] font-extrabold leading-none tracking-[-0.01em] text-ink">
                 Create account
               </h2>
-              <p className="mt-2 text-[10.5px] leading-5 text-muted">
+              <p className="mt-2 text-[12px] leading-5 text-muted">
                 The account starts pending. The customer activates it with
                 the link returned here.
               </p>
@@ -394,7 +394,7 @@ export function AdminView() {
                 className="mt-4 flex flex-col gap-3"
               >
                 <label className="flex flex-col gap-1">
-                  <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                     Email
                   </span>
                   <input
@@ -407,7 +407,7 @@ export function AdminView() {
                   />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                     Name
                   </span>
                   <input
@@ -420,7 +420,7 @@ export function AdminView() {
                 </label>
                 <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2">
                   <label className="flex flex-col gap-1">
-                    <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+                    <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                       Plan
                     </span>
                     <select
@@ -437,7 +437,7 @@ export function AdminView() {
                     </select>
                   </label>
                   <label className="flex flex-col gap-1">
-                    <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+                    <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                       Days
                     </span>
                     <input
@@ -451,7 +451,7 @@ export function AdminView() {
                   </label>
                 </div>
                 <label className="flex flex-col gap-1">
-                  <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                     Internal notes
                   </span>
                   <textarea
@@ -470,7 +470,7 @@ export function AdminView() {
                       onChange={(event) => setSendEmail(event.target.checked)}
                       className="mt-0.5 h-3.5 w-3.5 shrink-0"
                     />
-                    <span className="text-[10px] leading-4 text-muted">
+                    <span className="text-[11px] leading-4 text-muted">
                       Email the activation link. It stays available here to
                       copy as a fallback.
                     </span>
@@ -513,11 +513,11 @@ export function AdminView() {
                             <p className="text-[11px] font-medium text-ink">
                               {event.action.replaceAll("_", " ")}
                             </p>
-                            <span className="shrink-0 text-[9px] text-muted">
+                            <span className="shrink-0 text-[11px] text-muted">
                               {formatDateTime(event.created_at)}
                             </span>
                           </div>
-                          <p className="mt-0.5 truncate text-[9.5px] text-muted">
+                          <p className="mt-0.5 truncate text-[11px] text-muted">
                             {event.actor ?? "system"} →{" "}
                             {event.target ?? "—"}
                           </p>
@@ -535,7 +535,7 @@ export function AdminView() {
               <section className="panel overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
                   <div>
-                    <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-muted">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted">
                       Directory
                     </p>
                     <h2 className="font-display mt-0.5 text-[22px] font-extrabold tracking-[-0.01em] text-ink">
@@ -593,7 +593,7 @@ export function AdminView() {
                   <div className="hidden overflow-x-auto lg:block">
                     <table className="w-full min-w-[900px] border-collapse text-left">
                       <thead>
-                        <tr className="border-b border-line bg-surface-muted/35 text-[9px] font-bold uppercase tracking-[0.12em] text-muted">
+                        <tr className="border-b border-line bg-surface-muted/35 text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
                           <th className="px-4 py-2.5">Account</th>
                           <th className="px-3 py-2.5">Plan</th>
                           <th className="px-3 py-2.5">Access</th>
@@ -619,15 +619,15 @@ export function AdminView() {
                                   </button>
                                   <StatusPill status={account.status} />
                                   {account.role === "admin" && (
-                                    <span className="rounded-full border border-line px-1.5 py-0.5 text-[8.5px] font-semibold uppercase tracking-[0.08em] text-muted">
+                                    <span className="rounded-full border border-line px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
                                       Admin
                                     </span>
                                   )}
                                 </div>
-                                <span className="text-[10px] text-muted">
+                                <span className="text-[11px] text-muted">
                                   {account.email}
                                 </span>
-                                <span className="text-[9px] text-muted">
+                                <span className="text-[11px] text-muted">
                                   Created {formatDate(account.created_at)}
                                 </span>
                               </div>
@@ -644,7 +644,7 @@ export function AdminView() {
                                 }
                                 disabled={actionMutation.isPending}
                                 aria-label={`Plan for ${account.email}`}
-                                className="control select-control min-h-9 w-full max-w-[118px] text-base sm:text-[10.5px]"
+                                className="control select-control min-h-9 w-full max-w-[118px] text-base sm:text-[12px]"
                               >
                                 {plans.map((plan) => (
                                   <option key={plan.key} value={plan.key}>
@@ -652,7 +652,7 @@ export function AdminView() {
                                   </option>
                                 ))}
                               </select>
-                              <p className="mt-1 text-[9px] text-muted">
+                              <p className="mt-1 text-[11px] text-muted">
                                 {formatMoney(
                                   account.plan.price_cents,
                                   account.plan.currency
@@ -660,12 +660,12 @@ export function AdminView() {
                               </p>
                             </td>
                             <td className="px-3 py-3">
-                              <p className="text-[10.5px] font-medium tabular-nums text-ink">
+                              <p className="text-[12px] font-medium tabular-nums text-ink">
                                 {account.days_remaining == null
                                   ? "No expiry"
                                   : `${account.days_remaining} days left`}
                               </p>
-                              <p className="text-[9px] text-muted">
+                              <p className="text-[11px] text-muted">
                                 Ends {formatDate(account.access_expires_at)}
                               </p>
                               <button
@@ -677,16 +677,16 @@ export function AdminView() {
                                   })
                                 }
                                 disabled={actionMutation.isPending}
-                                className="mt-1 text-[9.5px] font-medium text-link disabled:opacity-50"
+                                className="mt-1 text-[11px] font-medium text-link disabled:opacity-50"
                               >
                                 Extend +30 days
                               </button>
                             </td>
                             <td className="px-3 py-3">
-                              <p className="text-[10.5px] font-medium tabular-nums text-ink">
+                              <p className="text-[12px] font-medium tabular-nums text-ink">
                                 {account.active_sessions}
                               </p>
-                              <p className="text-[9px] text-muted">
+                              <p className="text-[11px] text-muted">
                                 Last login {formatDate(account.last_login_at)}
                               </p>
                                 <button
@@ -699,7 +699,7 @@ export function AdminView() {
                                     })
                                   }
                                   disabled={actionMutation.isPending}
-                                  className="mt-1 text-[9.5px] font-medium text-muted underline-offset-3 hover:text-ink hover:underline disabled:opacity-50"
+                                  className="mt-1 text-[11px] font-medium text-muted underline-offset-3 hover:text-ink hover:underline disabled:opacity-50"
                                 >
                                   Revoke sessions
                                 </button>
@@ -709,7 +709,7 @@ export function AdminView() {
                                 <button
                                   type="button"
                                   onClick={() => setSelectedUserId(account.id)}
-                                  className="btn min-h-9 px-2 text-[9.5px]"
+                                  className="btn min-h-9 px-2 text-[11px]"
                                 >
                                   Details
                                 </button>
@@ -722,7 +722,7 @@ export function AdminView() {
                                     })
                                   }
                                   disabled={actionMutation.isPending}
-                                  className="btn min-h-9 px-2 text-[9.5px]"
+                                  className="btn min-h-9 px-2 text-[11px]"
                                 >
                                   New invite
                                 </button>
@@ -736,7 +736,7 @@ export function AdminView() {
                                     })
                                   }
                                   disabled={actionMutation.isPending}
-                                  className="btn min-h-9 px-2 text-[9.5px]"
+                                  className="btn min-h-9 px-2 text-[11px]"
                                 >
                                   Reset password
                                 </button>
@@ -750,7 +750,7 @@ export function AdminView() {
                                       })
                                     }
                                     disabled={actionMutation.isPending}
-                                    className="btn min-h-9 px-2 text-[9.5px]"
+                                    className="btn min-h-9 px-2 text-[11px]"
                                   >
                                     Reactivate
                                   </button>
@@ -773,14 +773,14 @@ export function AdminView() {
                                         ? "You cannot suspend your own account"
                                         : undefined
                                     }
-                                    className="btn min-h-7 border-signal/25 px-2 text-[9.5px] text-signal hover:bg-signal-soft disabled:opacity-35"
+                                    className="btn min-h-7 border-signal/25 px-2 text-[11px] text-signal hover:bg-signal-soft disabled:opacity-35"
                                   >
                                     Suspend
                                   </button>
                                 )}
                               </div>
                               {account.notes && (
-                                <p className="mt-1.5 max-w-[240px] whitespace-pre-wrap text-[9px] leading-4 text-muted">
+                                <p className="mt-1.5 max-w-[240px] whitespace-pre-wrap text-[11px] leading-4 text-muted">
                                   {account.notes}
                                 </p>
                               )}
@@ -809,7 +809,7 @@ export function AdminView() {
                               <p className="mt-0.5 truncate text-[11px] text-muted">
                                 {account.email}
                               </p>
-                              <p className="mt-1 text-[10.5px] text-muted">
+                              <p className="mt-1 text-[12px] text-muted">
                                 {account.plan.name} ·{" "}
                                 {account.days_remaining == null
                                   ? "No expiry"
@@ -846,7 +846,7 @@ export function AdminView() {
                       {formatMoney(plan.price_cents, plan.currency)}
                     </span>
                   </div>
-                  <p className="mt-2 text-[10.5px] leading-5 text-muted">
+                  <p className="mt-2 text-[12px] leading-5 text-muted">
                     {plan.features.props
                       ? plan.features.prop_games == null
                         ? "Full props slate"
@@ -859,7 +859,7 @@ export function AdminView() {
                       ? " · full history"
                       : " · recent history"}
                   </p>
-                  <p className="mt-1 text-[9.5px] text-muted">
+                  <p className="mt-1 text-[11px] text-muted">
                     {plan.features.max_sessions} concurrent session
                     {plan.features.max_sessions === 1 ? "" : "s"}
                   </p>

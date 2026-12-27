@@ -77,7 +77,7 @@ export function TeamDirectory() {
                   type="button"
                   onClick={() => setQuery("")}
                   aria-label="Clear search"
-                  className="absolute right-1.5 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-muted hover:text-ink"
+                  className="tap-square absolute right-1 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-muted hover:text-ink"
                 >
                   <svg
                     width="12"
@@ -153,7 +153,7 @@ export function TeamDirectory() {
                   <span className="font-display block text-[18px] font-extrabold leading-[1.05] tracking-[-0.01em] text-ink">
                     {team.name}
                   </span>
-                  <span className="mt-1.5 flex items-center gap-1.5 text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+                  <span className="mt-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                     {team.abbr}
                     <span aria-hidden="true">·</span>
                     <span className="text-court">View</span>
@@ -182,7 +182,7 @@ export function TeamDirectory() {
         )}
 
         <footer className="mt-12 border-t border-line pt-6">
-          <p className="text-[10.5px] text-muted/80">
+          <p className="text-[12px] text-muted">
             Team logos are property of their respective NBA teams.
           </p>
         </footer>

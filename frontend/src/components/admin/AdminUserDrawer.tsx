@@ -162,7 +162,7 @@ function DrawerRow({
 }) {
   return (
     <div className="flex items-start justify-between gap-4 px-3.5 py-2.5">
-      <span className="shrink-0 text-[10px] font-medium uppercase tracking-[0.08em] text-muted">
+      <span className="shrink-0 text-[11px] font-medium uppercase tracking-[0.08em] text-muted">
         {label}
       </span>
       <span className="min-w-0 text-right text-[11.5px] font-medium text-ink">
@@ -174,7 +174,7 @@ function DrawerRow({
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
-    <h3 className="mb-2 text-[9.5px] font-bold uppercase tracking-[0.16em] text-muted">
+    <h3 className="mb-2 text-[11px] font-bold uppercase tracking-[0.16em] text-muted">
       {children}
     </h3>
   );
@@ -192,7 +192,7 @@ function DrawerHeader({
   return (
     <div className="flex items-start justify-between gap-4 px-5 pb-4 pt-4">
       <div className="min-w-0">
-        <p className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+        <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
           Account record
         </p>
         <h2
@@ -213,7 +213,7 @@ function DrawerHeader({
             <StatusPill status={detail.status} />
             <PlanBadge planKey={detail.plan.key} name={detail.plan.name} />
             {detail.role === "admin" && (
-              <span className="rounded-full border border-line px-2 py-0.5 text-[8.5px] font-bold uppercase tracking-[0.1em] text-muted">
+              <span className="rounded-full border border-line px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.1em] text-muted">
                 Admin
               </span>
             )}
@@ -365,7 +365,7 @@ function DrawerBody({
         <DrawerRow label="Plan">
           <span className="inline-flex items-center gap-1.5">
             {detail.plan.name}
-            <span className="text-[10px] text-muted">
+            <span className="text-[11px] text-muted">
               {formatMoney(detail.plan.price_cents, detail.plan.currency)}
             </span>
           </span>
@@ -375,7 +375,7 @@ function DrawerBody({
             {formatDate(detail.access_starts_at)} –{" "}
             {formatDate(detail.access_expires_at)}
           </span>
-          <span className="mt-0.5 block text-[9.5px] font-normal text-muted">
+          <span className="mt-0.5 block text-[11px] font-normal text-muted">
             {detail.days_remaining == null
               ? "No expiry"
               : `${detail.days_remaining} days remaining`}
@@ -392,7 +392,7 @@ function DrawerBody({
         <DrawerRow label="Created">
           <span className="tabular-nums">{formatDate(detail.created_at)}</span>
           {detail.created_by && (
-            <span className="mt-0.5 block text-[9.5px] font-normal text-muted">
+            <span className="mt-0.5 block text-[11px] font-normal text-muted">
               by {detail.created_by}
             </span>
           )}
@@ -404,35 +404,35 @@ function DrawerBody({
 
       {invite && (
         <div className="rounded-xl border border-signal/25 bg-signal-soft p-3">
-          <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-signal">
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-signal">
             Single-use activation link
           </p>
-          <p className="mt-1 text-[10.5px] leading-5 text-ink">
+          <p className="mt-1 text-[12px] leading-5 text-ink">
             {invite.emailSent
               ? `Emailed to ${invite.email}. Expires `
               : `Send to ${invite.email}. Expires `}
             {formatDateTime(invite.expiresAt)}.
           </p>
           {!invite.emailSent && invite.emailError && (
-            <p className="mt-1 text-[9.5px] leading-4 text-signal">
+            <p className="mt-1 text-[11px] leading-4 text-signal">
               Email not sent: {invite.emailError}
             </p>
           )}
-          <p className="mt-2 break-all rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[9.5px] leading-5 text-ink">
+          <p className="mt-2 break-all rounded-md border border-line bg-surface px-2.5 py-2 font-mono text-[11px] leading-5 text-ink">
             {invite.url}
           </p>
           <div className="mt-2 flex gap-2">
             <button
               type="button"
               onClick={copyInvite}
-              className="btn min-h-11 px-2 text-[9.5px] lg:min-h-7"
+              className="btn min-h-11 px-2 text-[11px] lg:min-h-7"
             >
               {copied ? "Copied" : "Copy link"}
             </button>
             <button
               type="button"
               onClick={() => setInvite(null)}
-              className="btn btn-ghost min-h-11 px-2 text-[9.5px] lg:min-h-7"
+              className="btn btn-ghost min-h-11 px-2 text-[11px] lg:min-h-7"
             >
               Dismiss
             </button>
@@ -447,7 +447,7 @@ function DrawerBody({
             type="button"
             onClick={() => actionMutation.mutate({ kind: "extend" })}
             disabled={busy}
-            className="btn btn-primary min-h-11 px-2.5 text-[10px] lg:min-h-8"
+            className="btn btn-primary min-h-11 px-2.5 text-[11px] lg:min-h-8"
           >
             Extend +30 days
           </button>
@@ -455,7 +455,7 @@ function DrawerBody({
             type="button"
             onClick={() => actionMutation.mutate({ kind: "invite" })}
             disabled={busy}
-            className="btn min-h-11 px-2.5 text-[10px] lg:min-h-8"
+            className="btn min-h-11 px-2.5 text-[11px] lg:min-h-8"
           >
             New invite
           </button>
@@ -463,7 +463,7 @@ function DrawerBody({
             type="button"
             onClick={resetPassword}
             disabled={busy}
-            className="btn min-h-11 px-2.5 text-[10px] lg:min-h-8"
+            className="btn min-h-11 px-2.5 text-[11px] lg:min-h-8"
           >
             Reset password
           </button>
@@ -471,7 +471,7 @@ function DrawerBody({
             type="button"
             onClick={revokeSessions}
             disabled={busy}
-            className="btn min-h-11 px-2.5 text-[10px] lg:min-h-8"
+            className="btn min-h-11 px-2.5 text-[11px] lg:min-h-8"
           >
             Revoke sessions
           </button>
@@ -480,7 +480,7 @@ function DrawerBody({
               type="button"
               onClick={() => actionMutation.mutate({ kind: "reactivate" })}
               disabled={busy}
-              className="btn min-h-11 px-2.5 text-[10px] lg:min-h-8"
+              className="btn min-h-11 px-2.5 text-[11px] lg:min-h-8"
             >
               Reactivate
             </button>
@@ -494,7 +494,7 @@ function DrawerBody({
                   ? "You cannot suspend your own account"
                   : undefined
               }
-              className="btn min-h-11 border-signal/25 px-2.5 text-[10px] text-signal hover:bg-signal-soft disabled:opacity-35 lg:min-h-8"
+              className="btn min-h-11 border-signal/25 px-2.5 text-[11px] text-signal hover:bg-signal-soft disabled:opacity-35 lg:min-h-8"
             >
               Suspend
             </button>
@@ -503,13 +503,13 @@ function DrawerBody({
 
         <div className="mt-2 flex flex-wrap items-end gap-2 rounded-lg border border-line bg-surface-muted/25 p-2.5">
           <label className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="text-[8.5px] font-bold uppercase tracking-[0.12em] text-muted">
+            <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
               Change plan
             </span>
             <select
               value={planKey}
               onChange={(event) => setPlanKey(event.target.value)}
-              className="control select-control min-h-11 w-full text-base sm:min-h-8 sm:text-[10.5px]"
+              className="control select-control min-h-11 w-full text-base sm:min-h-8 sm:text-[12px]"
             >
               {plans.map((plan) => (
                 <option key={plan.key} value={plan.key}>
@@ -524,7 +524,7 @@ function DrawerBody({
               actionMutation.mutate({ kind: "plan", planKey })
             }
             disabled={busy || !planKey || planKey === detail.plan.key}
-            className="btn min-h-11 px-2.5 text-[10px] lg:min-h-8"
+            className="btn min-h-11 px-2.5 text-[11px] lg:min-h-8"
           >
             Apply plan
           </button>
@@ -535,7 +535,7 @@ function DrawerBody({
         <div className="flex items-center justify-between gap-3">
           <SectionTitle>Internal notes</SectionTitle>
           {notesSaved && (
-            <span role="status" className="text-[9px] font-semibold text-positive">Saved</span>
+            <span role="status" className="text-[11px] font-semibold text-positive">Saved</span>
           )}
         </div>
         <textarea
@@ -551,12 +551,12 @@ function DrawerBody({
           aria-label="Internal notes"
         />
         <div className="mt-1.5 flex items-center justify-between gap-2">
-          <span className="text-[9px] text-muted">Visible to admins only.</span>
+          <span className="text-[11px] text-muted">Visible to admins only.</span>
           <button
             type="button"
             onClick={() => notesMutation.mutate()}
             disabled={notesMutation.isPending || notes.trim() === detail.notes}
-            className="btn min-h-11 px-2 text-[9.5px] lg:min-h-7"
+            className="btn min-h-11 px-2 text-[11px] lg:min-h-7"
           >
             {notesMutation.isPending ? "Saving…" : "Save notes"}
           </button>
@@ -568,7 +568,7 @@ function DrawerBody({
           Active sessions ({detail.sessions.length})
         </SectionTitle>
         {detail.sessions.length === 0 ? (
-          <p className="rounded-lg border border-line bg-surface-muted/25 px-3 py-3 text-[10.5px] text-muted">
+          <p className="rounded-lg border border-line bg-surface-muted/25 px-3 py-3 text-[12px] text-muted">
             No active sessions.
           </p>
         ) : (
@@ -579,15 +579,15 @@ function DrawerBody({
                 className="flex items-start justify-between gap-3 px-3 py-2.5"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-[10.5px] font-medium text-ink">
+                  <p className="truncate text-[12px] font-medium text-ink">
                     {session.user_agent || "Unknown device"}
                   </p>
-                  <p className="mt-0.5 text-[9px] text-muted">
+                  <p className="mt-0.5 text-[11px] text-muted">
                     {session.ip || "No IP"} · last seen{" "}
                     {formatDateTime(session.last_seen_at)}
                   </p>
                 </div>
-                <span className="shrink-0 text-[9px] tabular-nums text-muted">
+                <span className="shrink-0 text-[11px] tabular-nums text-muted">
                   {formatDate(session.created_at)}
                 </span>
               </li>
@@ -599,7 +599,7 @@ function DrawerBody({
       <section>
         <SectionTitle>Account timeline</SectionTitle>
         {detail.events.length === 0 ? (
-          <p className="rounded-lg border border-line bg-surface-muted/25 px-3 py-3 text-[10.5px] text-muted">
+          <p className="rounded-lg border border-line bg-surface-muted/25 px-3 py-3 text-[12px] text-muted">
             No recorded actions yet.
           </p>
         ) : (
@@ -613,15 +613,15 @@ function DrawerBody({
                     aria-hidden="true"
                   />
                   <div className="flex items-baseline justify-between gap-3">
-                    <p className="text-[10.5px] font-semibold text-ink">
+                    <p className="text-[12px] font-semibold text-ink">
                       {ACTION_LABELS[event.action] ??
                         event.action.replaceAll("_", " ")}
                     </p>
-                    <span className="shrink-0 text-[9px] tabular-nums text-muted">
+                    <span className="shrink-0 text-[11px] tabular-nums text-muted">
                       {formatDateTime(event.created_at)}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-[9.5px] text-muted">
+                  <p className="mt-0.5 text-[11px] text-muted">
                     {event.actor ?? "system"}
                     {extra ? ` · ${extra}` : ""}
                   </p>
@@ -642,18 +642,18 @@ function DrawerBody({
                 className="flex items-start justify-between gap-3 px-3 py-2.5"
               >
                 <div className="min-w-0">
-                  <p className="text-[10.5px] font-medium text-ink">
+                  <p className="text-[12px] font-medium text-ink">
                     {entry.plan_name}
-                    <span className="ml-1.5 text-[9px] font-normal text-muted">
+                    <span className="ml-1.5 text-[11px] font-normal text-muted">
                       {entry.source}
                     </span>
                   </p>
-                  <p className="mt-0.5 text-[9px] text-muted">
+                  <p className="mt-0.5 text-[11px] text-muted">
                     {formatDate(entry.starts_at)} – {formatDate(entry.ends_at)}
                     {entry.notes ? ` · ${entry.notes}` : ""}
                   </p>
                 </div>
-                <span className="shrink-0 text-[9px] tabular-nums text-muted">
+                <span className="shrink-0 text-[11px] tabular-nums text-muted">
                   {formatDate(entry.created_at)}
                 </span>
               </li>
@@ -674,15 +674,15 @@ function DrawerBody({
                   className="flex items-center justify-between gap-3 px-3 py-2.5"
                 >
                   <div>
-                    <p className="text-[10.5px] font-medium capitalize text-ink">
+                    <p className="text-[12px] font-medium capitalize text-ink">
                       {entry.purpose.replaceAll("_", " ")}
                     </p>
-                    <p className="mt-0.5 text-[9px] text-muted">
+                    <p className="mt-0.5 text-[11px] text-muted">
                       Issued {formatDateTime(entry.created_at)}
                     </p>
                   </div>
                   <span
-                    className={`shrink-0 text-[9px] font-medium ${state.tone}`}
+                    className={`shrink-0 text-[11px] font-medium ${state.tone}`}
                   >
                     {state.label}
                   </span>
@@ -798,7 +798,7 @@ export function AdminUserDrawer({
                   <button
                     type="button"
                     onClick={() => void detailQuery.refetch()}
-                    className="btn mt-3 min-h-11 px-2.5 text-[10px] lg:min-h-8"
+                    className="btn mt-3 min-h-11 px-2.5 text-[11px] lg:min-h-8"
                   >
                     Try again
                   </button>

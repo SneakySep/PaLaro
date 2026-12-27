@@ -1,28 +1,24 @@
 import type { Metadata, Viewport } from "next";
-import {
-  Roboto,
-  Roboto_Condensed,
-  Roboto_Mono,
-} from "next/font/google";
+import { JetBrains_Mono, Public_Sans, Saira_Condensed } from "next/font/google";
 import { Providers } from "./providers";
 import "./globals.css";
 
-const roboto = Roboto({
-  variable: "--font-roboto",
+const publicSans = Public_Sans({
+  variable: "--font-public-sans",
   subsets: ["latin"],
-  weight: ["400", "500", "700"],
+  weight: ["400", "500", "600", "700"],
   display: "swap",
 });
 
-const robotoCondensed = Roboto_Condensed({
-  variable: "--font-roboto-condensed",
+const sairaCondensed = Saira_Condensed({
+  variable: "--font-saira-condensed",
   subsets: ["latin"],
   weight: ["600", "700", "800", "900"],
   display: "swap",
 });
 
-const robotoMono = Roboto_Mono({
-  variable: "--font-roboto-mono",
+const jetbrainsMono = JetBrains_Mono({
+  variable: "--font-jetbrains-mono",
   subsets: ["latin"],
   weight: ["400", "500"],
   display: "swap",
@@ -56,7 +52,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${roboto.variable} ${robotoCondensed.variable} ${robotoMono.variable} h-full antialiased`}
+      className={`${publicSans.variable} ${sairaCondensed.variable} ${jetbrainsMono.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <head>

@@ -14,7 +14,7 @@ const TONES: Record<string, string> = {
 export function PlanBadge({ planKey, name, className = "" }: PlanBadgeProps) {
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.1em] ${
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-[0.1em] ${
         TONES[planKey] ?? TONES.starter
       } ${className}`}
     >

@@ -115,18 +115,18 @@ export default function PricingPage() {
           </p>
 
           <div className="mt-6 flex flex-wrap items-center gap-2">
-            <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
               Payment methods
             </span>
             {["Card", "GCash", "Maya", "QR Ph"].map((method) => (
               <span
                 key={method}
-                className="rounded-md border border-line bg-surface px-2.5 py-1 text-[10px] font-semibold text-ink"
+                className="rounded-md border border-line bg-surface px-2.5 py-1 text-[11px] font-semibold text-ink"
               >
                 {method}
               </span>
             ))}
-            <span className="text-[9.5px] text-muted">
+            <span className="text-[11px] text-muted">
               Shown methods depend on the live provider configuration.
             </span>
           </div>
@@ -136,7 +136,7 @@ export default function PricingPage() {
       <section className="mx-auto w-full max-w-[1200px] px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
         <PlanCards />
 
-        <p className="mt-4 text-[10px] leading-4 text-muted">
+        <p className="mt-4 text-[11px] leading-4 text-muted">
           Prices include the 30-day access period. Card subscriptions renew
           automatically until cancelled; e-wallet and QR Ph payments are
           one-time passes. Access is personal and limited to the number of
@@ -157,7 +157,7 @@ export default function PricingPage() {
             <table className="w-full min-w-[620px] border-collapse text-left">
               <thead>
                 <tr className="bg-canvas">
-                  <th className="px-4 py-3 text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+                  <th className="px-4 py-3 text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                     Feature
                   </th>
                   {["Starter", "Pro", "Elite"].map((name) => (
@@ -169,7 +169,7 @@ export default function PricingPage() {
                     >
                       {name}
                       {name === "Pro" && (
-                        <span className="ml-1.5 rounded-full bg-signal px-1.5 py-0.5 text-[7.5px] font-bold uppercase tracking-[0.06em] text-white">
+                        <span className="ml-1.5 rounded-full bg-court px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-[0.06em] text-white dark:text-[#06101f]">
                           Popular
                         </span>
                       )}

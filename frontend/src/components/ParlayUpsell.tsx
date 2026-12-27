@@ -19,11 +19,11 @@ export function ParlayUpsell({ legCount }: { legCount: number }) {
           <h2 className="font-display text-[22px] font-extrabold uppercase leading-none tracking-[0.01em]">
             Parlay slip
           </h2>
-          <span className="rounded border border-white/15 bg-white/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em]">
+          <span className="rounded border border-white/15 bg-white/10 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-[0.1em]">
             Pro
           </span>
         </div>
-        <p className="mt-1.5 text-[10px] leading-4 text-league-muted">
+        <p className="mt-1.5 text-[11px] leading-4 text-league-muted">
           Correlated pricing is included on Pro and Elite.
         </p>
       </div>
@@ -49,12 +49,12 @@ export function ParlayUpsell({ legCount }: { legCount: number }) {
           <p className="font-display mt-3 text-[18px] font-extrabold tracking-[-0.01em] text-ink">
             Unlock the parlay calculator
           </p>
-          <p className="mx-auto mt-1.5 max-w-[250px] text-[10.5px] leading-4 text-muted">
+          <p className="mx-auto mt-1.5 max-w-[250px] text-[12px] leading-4 text-muted">
             Simulate same-player markets together, see joint probability and
             fair odds, then compare against your book price.
           </p>
           {legCount > 0 && (
-            <p className="mt-3 rounded-md border border-court/20 bg-court-soft px-2.5 py-2 text-[10px] leading-4 text-court">
+            <p className="mt-3 rounded-md border border-court/20 bg-court-soft px-2.5 py-2 text-[11px] leading-4 text-court">
               {legCount} {legCount === 1 ? "leg" : "legs"} selected and kept in
               this link. Upgrade, then price the slip without rebuilding it.
             </p>
@@ -65,10 +65,10 @@ export function ParlayUpsell({ legCount }: { legCount: number }) {
         </div>
 
         <div className="mt-4 border-t border-line pt-3">
-          <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
             Included with Pro
           </p>
-          <ul className="mt-2 flex flex-col gap-1.5 text-[10.5px] leading-4 text-muted">
+          <ul className="mt-2 flex flex-col gap-1.5 text-[12px] leading-4 text-muted">
             <li>Up to 6 parlay legs, 40,000 simulated games</li>
             <li>Alternate prop lines across the full slate</li>
             <li>Full season archive and CSV slate export</li>

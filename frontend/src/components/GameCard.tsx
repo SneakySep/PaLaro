@@ -82,6 +82,8 @@ export function GameCard({ game }: GameCardProps) {
   const home = teamColor(game.home_team);
   const away = teamColor(game.away_team);
   const winnerColor = homeWon ? home.primary : awayWon ? away.primary : null;
+  const isLive =
+    !isFinal && game.status != null && /live|progress/i.test(game.status);
 
   return (
     <div className="relative overflow-hidden rounded-[10px] border border-line bg-surface px-3 py-2.5 transition-colors group-hover:border-line-strong group-hover:bg-surface-muted/40">
@@ -112,12 +114,12 @@ export function GameCard({ game }: GameCardProps) {
         </div>
 
         <div className="flex w-14 shrink-0 flex-col items-end gap-1 border-l border-line pl-3">
-          <span className="text-[9.5px] font-bold uppercase tracking-[0.1em] text-muted">
+          <span className="text-[11px] font-bold uppercase tracking-[0.1em] text-muted">
             {formatDate(game.date)}
           </span>
           <span
-            className={`text-[9px] font-bold uppercase tracking-[0.1em] ${
-              isFinal ? "text-muted" : "text-signal"
+            className={`text-[11px] font-bold uppercase tracking-[0.1em] ${
+              isFinal ? "text-muted" : isLive ? "text-signal" : "text-court"
             }`}
           >
             {isFinal ? "Final" : game.status}

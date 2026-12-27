@@ -30,7 +30,7 @@ function StatCell({
   return (
     <div className="bg-surface p-4">
       <div className="flex items-baseline justify-between gap-2">
-        <p className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+        <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
           {label}
         </p>
         <p className="stat-value text-[11px] text-muted">
@@ -173,7 +173,7 @@ function TeamDetailView({
           title={message}
           description="Head back to the archive to pick another team or game."
           action={
-            <Link href="/?tab=browse" className="btn btn-primary">
+            <Link href="/dashboard?tab=browse" className="btn btn-primary">
               Back to games
             </Link>
           }
@@ -223,7 +223,7 @@ function TeamDetailView({
                 <TeamBadge abbr={data.abbr} size="lg" />
               </span>
               <div className="min-w-0">
-                <p className="text-[9.5px] font-bold uppercase tracking-[0.16em] opacity-75">
+                <p className="text-[11px] font-bold uppercase tracking-[0.16em] opacity-75">
                   {[data.conference, data.division].filter(Boolean).join(" · ") ||
                     "NBA"}
                 </p>
@@ -245,7 +245,7 @@ function TeamDetailView({
             </div>
 
             <div className="text-right">
-              <p className="text-[9.5px] font-bold uppercase tracking-[0.16em] opacity-70">
+              <p className="text-[11px] font-bold uppercase tracking-[0.16em] opacity-70">
                 Record
               </p>
               <p className="stat-value mt-1 text-[48px]">
@@ -265,14 +265,14 @@ function TeamDetailView({
             <h2 className="font-display text-[19px] font-extrabold tracking-[-0.01em] text-ink">
               Season form
             </h2>
-            <span className="text-[10.5px] text-muted">
+            <span className="text-[12px] text-muted">
               {isFetching ? "Updating…" : seasonLabel}
             </span>
           </div>
 
           <div className="flex items-center gap-2">
             {archiveLimited && (
-              <Link href="/account" className="text-link text-[10.5px]">
+              <Link href="/account" className="text-link text-[12px]">
                 Older seasons on Pro
               </Link>
             )}
@@ -322,7 +322,7 @@ function TeamDetailView({
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
               <div>
-                <p className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                   Power ranking
                 </p>
                 <p className="mt-0.5 text-[11px] text-muted">
@@ -331,7 +331,7 @@ function TeamDetailView({
               </div>
               <p className="stat-value text-[26px] text-ink">
                 #{data.ranking.rank}
-                <span className="ml-1 font-sans text-[10px] font-medium text-muted">
+                <span className="ml-1 font-sans text-[11px] font-medium text-muted">
                   of 30
                 </span>
               </p>
@@ -373,7 +373,7 @@ function TeamDetailView({
                 },
               ].map((item) => (
                 <div key={item.label} className="bg-surface px-4 py-3">
-                  <p className="text-[8.5px] font-bold uppercase tracking-[0.12em] text-muted">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
                     {item.label}
                   </p>
                   <p className="stat-value mt-1.5 text-[15px] text-ink">
@@ -391,7 +391,7 @@ function TeamDetailView({
             className="mt-4 overflow-hidden rounded-2xl border border-line bg-surface shadow-[var(--panel-shadow)]"
           >
             <div className="border-b border-line px-4 py-3">
-              <p className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                 Advanced profile
               </p>
             </div>
@@ -428,7 +428,7 @@ function TeamDetailView({
                 },
               ].map((item) => (
                 <div key={item.label} className="bg-surface px-4 py-3">
-                  <p className="text-[8.5px] font-bold uppercase tracking-[0.12em] text-muted">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
                     {item.label}
                   </p>
                   <p className="stat-value mt-1.5 text-[15px] text-ink">
@@ -468,7 +468,7 @@ function TeamDetailView({
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <span
-                          className={`font-display flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] text-[10.5px] font-bold ${
+                          className={`font-display flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] text-[12px] font-bold ${
                             g.won
                               ? "bg-positive-soft text-positive"
                               : "bg-signal-soft text-signal"

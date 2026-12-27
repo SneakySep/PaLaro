@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
@@ -157,7 +157,7 @@ function BoxScoreTable({ players }: { players: GameBoxPlayer[] }) {
       <div className="overflow-x-auto rounded-lg border border-line">
         <table className="w-full min-w-[460px] border-collapse text-[11.5px]">
           <thead>
-            <tr className="border-b border-line bg-surface-muted/40 text-[9px] uppercase tracking-[0.12em] text-muted">
+            <tr className="border-b border-line bg-surface-muted/40 text-[11px] uppercase tracking-[0.12em] text-muted">
               <th scope="col" className="px-2.5 py-2 text-left font-bold">
                 Player
               </th>
@@ -202,7 +202,7 @@ function BoxScoreTable({ players }: { players: GameBoxPlayer[] }) {
                       >
                         <span className="truncate">{player.name}</span>
                         {!player.did_play && (
-                          <span className="shrink-0 rounded border border-line px-1 py-px text-[8.5px] font-bold uppercase tracking-[0.08em] text-muted">
+                          <span className="shrink-0 rounded border border-line px-1 py-px text-[11px] font-bold uppercase tracking-[0.08em] text-muted">
                             DNP
                           </span>
                         )}
@@ -236,7 +236,7 @@ function BoxScoreTable({ players }: { players: GameBoxPlayer[] }) {
                         colSpan={6}
                         className="bg-surface-muted/30 px-2.5 py-2.5"
                       >
-                        <dl className="grid grid-cols-3 gap-x-4 gap-y-2 text-[10.5px] sm:grid-cols-6">
+                        <dl className="grid grid-cols-3 gap-x-4 gap-y-2 text-[12px] sm:grid-cols-6">
                           {[
                             {
                               label: "FG",
@@ -281,7 +281,7 @@ function BoxScoreTable({ players }: { players: GameBoxPlayer[] }) {
                             },
                           ].map((item) => (
                             <div key={item.label}>
-                              <dt className="text-[8.5px] font-bold uppercase tracking-[0.1em] text-muted">
+                              <dt className="text-[11px] font-bold uppercase tracking-[0.1em] text-muted">
                                 {item.label}
                               </dt>
                               <dd className="mt-0.5 font-medium tabular-nums text-ink">
@@ -299,7 +299,7 @@ function BoxScoreTable({ players }: { players: GameBoxPlayer[] }) {
           </tbody>
           {played.length > 0 && (
             <tfoot>
-              <tr className="border-t border-line bg-surface-muted/40 text-[10px]">
+              <tr className="border-t border-line bg-surface-muted/40 text-[11px]">
                 <th
                   scope="row"
                   className="px-2.5 py-2 text-left font-bold uppercase tracking-[0.1em] text-muted"
@@ -332,7 +332,7 @@ function BoxScoreTable({ players }: { players: GameBoxPlayer[] }) {
           type="button"
           onClick={() => setShowDnp((current) => !current)}
           aria-pressed={showDnp}
-          className="mt-2 text-[10.5px] font-semibold text-link transition-colors hover:text-ink"
+          className="mt-2 text-[12px] font-semibold text-link transition-colors hover:text-ink"
         >
           {showDnp
             ? "Hide players who did not play"
@@ -348,6 +348,8 @@ function BoxScorePanel({ detail }: { detail: GameDetail }) {
   const [side, setSide] = useState<"away" | "home">(() =>
     box && box.away.length === 0 && box.home.length > 0 ? "home" : "away"
   );
+  const panelId = useId();
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   if (!box) {
     return (
@@ -359,6 +361,10 @@ function BoxScorePanel({ detail }: { detail: GameDetail }) {
   }
 
   const players = side === "home" ? box.home : box.away;
+  const options = [
+    { key: "away" as const, abbr: detail.away_team },
+    { key: "home" as const, abbr: detail.home_team },
+  ];
 
   return (
     <div>
@@ -367,19 +373,40 @@ function BoxScorePanel({ detail }: { detail: GameDetail }) {
         aria-label="Box score team"
         className="mb-2.5 inline-flex rounded-lg border border-line bg-surface p-0.5"
       >
-        {[
-          { key: "away" as const, abbr: detail.away_team },
-          { key: "home" as const, abbr: detail.home_team },
-        ].map((option) => {
+        {options.map((option, index) => {
           const active = side === option.key;
+          const onKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+            let next = index;
+            if (event.key === "ArrowRight") {
+              next = (index + 1) % options.length;
+            } else if (event.key === "ArrowLeft") {
+              next = (index - 1 + options.length) % options.length;
+            } else if (event.key === "Home") {
+              next = 0;
+            } else if (event.key === "End") {
+              next = options.length - 1;
+            } else {
+              return;
+            }
+            event.preventDefault();
+            setSide(options[next].key);
+            tabRefs.current[next]?.focus();
+          };
           return (
             <button
               key={option.key}
+              ref={(element) => {
+                tabRefs.current[index] = element;
+              }}
               type="button"
               role="tab"
+              id={`${panelId}-${option.key}-tab`}
               aria-selected={active}
+              aria-controls={`${panelId}-panel`}
+              tabIndex={active ? 0 : -1}
               onClick={() => setSide(option.key)}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.1em] transition-colors ${
+              onKeyDown={onKeyDown}
+              className={`tap flex min-h-10 items-center gap-1.5 rounded-md px-3 py-2 text-[11.5px] font-bold uppercase tracking-[0.08em] transition-colors ${
                 active
                   ? "bg-league text-league-ink"
                   : "text-muted hover:text-ink"
@@ -391,10 +418,16 @@ function BoxScorePanel({ detail }: { detail: GameDetail }) {
           );
         })}
       </div>
-      <BoxScoreTable
-        key={`${detail.game_id}-${side}`}
-        players={players}
-      />
+      <div
+        id={`${panelId}-panel`}
+        role="tabpanel"
+        aria-labelledby={`${panelId}-${side}-tab`}
+      >
+        <BoxScoreTable
+          key={`${detail.game_id}-${side}`}
+          players={players}
+        />
+      </div>
     </div>
   );
 }
@@ -405,10 +438,10 @@ function ModelLeans({ suggestions }: { suggestions: PlayerSuggestion[] }) {
   return (
     <div className="mb-3">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h4 className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-muted">
+        <h4 className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted">
           Model leans
         </h4>
-        <span className="text-[10px] text-muted">
+        <span className="text-[11px] text-muted">
           {hasValue ? "Top 3 by model edge" : "Top projected players"}
         </span>
       </div>
@@ -430,16 +463,16 @@ function ModelLeans({ suggestions }: { suggestions: PlayerSuggestion[] }) {
                 </span>
               </p>
               {suggestion.kind === "value" ? (
-                <span className="rounded-full border border-court/30 bg-court-soft px-2 py-0.5 text-[10px] font-bold text-court">
+                <span className="rounded-full border border-court/30 bg-court-soft px-2 py-0.5 text-[11px] font-bold text-court">
                   {formatEv(suggestion.ev)}
                 </span>
               ) : (
-                <span className="rounded-full border border-line bg-surface px-2 py-0.5 text-[10px] font-bold text-muted">
+                <span className="rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] font-bold text-muted">
                   Projection {suggestion.projection.toFixed(1)}
                 </span>
               )}
             </div>
-            <p className="mt-0.5 text-[10.5px] leading-relaxed text-muted">
+            <p className="mt-0.5 text-[12px] leading-relaxed text-muted">
               {suggestion.reason}
               {suggestion.bookmaker && suggestion.book_price != null
                 ? ` · ${suggestion.bookmaker} ${suggestion.book_price.toFixed(2)}`
@@ -470,28 +503,28 @@ function PlayerRecentForm({
   });
 
   if (season <= 0) {
-    return <p className="text-[10.5px] text-muted">Recent form unavailable.</p>;
+    return <p className="text-[12px] text-muted">Recent form unavailable.</p>;
   }
   if (query.isLoading) {
-    return <p className="text-[10.5px] text-muted">Loading recent form…</p>;
+    return <p className="text-[12px] text-muted">Loading recent form…</p>;
   }
   if (query.isError) {
     return (
-      <p className="text-[10.5px] text-muted">
+      <p className="text-[12px] text-muted">
         Recent form could not be loaded.
       </p>
     );
   }
   const games = query.data ?? [];
   if (games.length === 0) {
-    return <p className="text-[10.5px] text-muted">No recent games found.</p>;
+    return <p className="text-[12px] text-muted">No recent games found.</p>;
   }
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[420px] border-collapse text-[10.5px]">
+      <table className="w-full min-w-[420px] border-collapse text-[12px]">
         <thead>
-          <tr className="text-[8px] uppercase tracking-[0.1em] text-muted">
+          <tr className="text-[11px] uppercase tracking-[0.1em] text-muted">
             <th scope="col" className="px-1 py-1 text-left font-bold">
               Date
             </th>
@@ -588,12 +621,12 @@ function ProjectionTeam({
         <span className="font-display text-[12px] font-extrabold uppercase tracking-[0.06em] text-ink">
           {abbr}
         </span>
-        <span className="truncate text-[10px] text-muted">{name}</span>
+        <span className="truncate text-[11px] text-muted">{name}</span>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[500px] border-collapse text-[11.5px]">
           <thead>
-            <tr className="border-b border-line text-[9px] uppercase tracking-[0.12em] text-muted">
+            <tr className="border-b border-line text-[11px] uppercase tracking-[0.12em] text-muted">
               <th scope="col" className="px-3 py-1.5 text-left font-bold">
                 Player
               </th>
@@ -678,7 +711,7 @@ function ProjectionTeam({
                     />
                     <td className="px-3 py-1.5 text-right">
                       <span
-                        className={`inline-flex rounded-full border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.06em] ${
+                        className={`inline-flex rounded-full border px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-[0.06em] ${
                           probable
                             ? "border-court/30 bg-court-soft text-court"
                             : "border-line bg-surface-muted/60 text-muted"
@@ -799,13 +832,13 @@ function ProjectionsPanel({ game }: { game: Game }) {
         />
       </div>
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[10px] text-muted">
+        <p className="text-[11px] text-muted">
           Model projections, not book lines. Play is the modeled chance the
           player appears.
         </p>
         <Link
           href={`/dashboard?tab=props&date=${game.date}&game=${game.game_id}`}
-          className="text-link shrink-0 text-[10.5px] font-semibold"
+          className="text-link shrink-0 text-[12px] font-semibold"
         >
           Open full props board
         </Link>
@@ -875,7 +908,7 @@ function MarketTable({
           {group.label}
         </span>
         {group.model_line != null && group.market !== "moneyline" && (
-          <span className="text-[10px] text-muted">
+          <span className="text-[11px] text-muted">
             Model {formatMarketLine(group.model_line, group.market === "spread")}
           </span>
         )}
@@ -883,7 +916,7 @@ function MarketTable({
       <div className="overflow-x-auto">
         <table className="w-full min-w-[520px] border-collapse text-[11px]">
           <thead>
-            <tr className="border-b border-line text-[8.5px] uppercase tracking-[0.1em] text-muted">
+            <tr className="border-b border-line text-[11px] uppercase tracking-[0.1em] text-muted">
               <th scope="col" className="px-3 py-1.5 text-left font-bold">
                 Side
               </th>
@@ -941,7 +974,7 @@ function MarketTable({
                         </span>
                       )}
                       {quote.price.toFixed(2)}
-                      <span className="ml-1 text-[9px] text-muted">
+                      <span className="ml-1 text-[11px] text-muted">
                         {formatEv(quote.ev)}
                       </span>
                     </td>
@@ -960,13 +993,13 @@ function TeamLeans({ suggestions }: { suggestions: TeamSuggestion[] }) {
   return (
     <div className="mb-3">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h4 className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-muted">
+        <h4 className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted">
           Team leans
         </h4>
-        <span className="text-[10px] text-muted">Top 2 by model edge</span>
+        <span className="text-[11px] text-muted">Top 2 by model edge</span>
       </div>
       {suggestions.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-line-strong bg-surface-muted/30 px-3 py-2.5 text-[10.5px] leading-relaxed text-muted">
+        <p className="rounded-lg border border-dashed border-line-strong bg-surface-muted/30 px-3 py-2.5 text-[12px] leading-relaxed text-muted">
           No positive-EV team leans right now. The full market table is below.
         </p>
       ) : (
@@ -989,11 +1022,11 @@ function TeamLeans({ suggestions }: { suggestions: TeamSuggestion[] }) {
                     : ""}
                 </span>
               </p>
-              <span className="rounded-full border border-court/30 bg-court-soft px-2 py-0.5 text-[10px] font-bold text-court">
+              <span className="rounded-full border border-court/30 bg-court-soft px-2 py-0.5 text-[11px] font-bold text-court">
                 {formatEv(suggestion.ev)}
               </span>
             </div>
-            <p className="mt-0.5 text-[10.5px] leading-relaxed text-muted">
+            <p className="mt-0.5 text-[12px] leading-relaxed text-muted">
               {suggestion.reason}
               {suggestion.bookmaker && suggestion.book_price != null
                 ? ` · ${suggestion.bookmaker} ${suggestion.book_price.toFixed(2)}`
@@ -1028,7 +1061,7 @@ function MarketLinesPanel({ markets }: { markets: GameMarkets }) {
       {markets.groups.map((group) => (
         <MarketTable key={group.market} group={group} books={books} />
       ))}
-      <p className="text-[10px] leading-relaxed text-muted">
+      <p className="text-[11px] leading-relaxed text-muted">
         Model projections and market comparisons are informational, not betting
         advice. Lines may be delayed and no outcome is guaranteed. PaLaro does
         not accept wagers.
@@ -1100,7 +1133,7 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
 
             <div className="flex items-start justify-between gap-4 px-5 pb-4 pt-4">
               <div className="min-w-0">
-                <p className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                   {new Date(`${game.date}T12:00:00Z`).toLocaleDateString("en-US", {
                     weekday: "long",
                     month: "long",
@@ -1119,7 +1152,7 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
                 type="button"
                 onClick={onClose}
                 aria-label="Close"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-muted transition-colors hover:border-line-strong hover:bg-surface-muted hover:text-ink"
+                className="tap-square inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-muted transition-colors hover:border-line-strong hover:bg-surface-muted hover:text-ink"
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                   <path d="M18 6L6 18M6 6l12 12" />
@@ -1135,7 +1168,7 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
                     <span className="font-display text-[20px] font-extrabold leading-none tracking-[0.01em]">
                       {game.away_team}
                     </span>
-                    <span className="w-full truncate text-[10.5px] text-league-muted">
+                    <span className="w-full truncate text-[12px] text-league-muted">
                       {awayName}
                     </span>
                     {hasScore && (
@@ -1148,7 +1181,7 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
                       </span>
                     )}
                   </div>
-                  <span className="font-display text-[10px] font-bold uppercase tracking-[0.16em] text-league-muted">
+                  <span className="font-display text-[11px] font-bold uppercase tracking-[0.16em] text-league-muted">
                     at
                   </span>
                   <div className="flex min-w-0 flex-col items-center gap-2 text-center">
@@ -1156,7 +1189,7 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
                     <span className="font-display text-[20px] font-extrabold leading-none tracking-[0.01em]">
                       {game.home_team}
                     </span>
-                    <span className="w-full truncate text-[10.5px] text-league-muted">
+                    <span className="w-full truncate text-[12px] text-league-muted">
                       {homeName}
                     </span>
                     {hasScore && (
@@ -1177,11 +1210,11 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
               {game.status === "final" ? (
                 <>
                   <div className="mb-2 flex items-center justify-between gap-2">
-                    <h3 className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-muted">
+                    <h3 className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted">
                       Box score
                     </h3>
                     {detail?.box_score && (
-                      <span className="text-[10px] text-muted">
+                      <span className="text-[11px] text-muted">
                         Tap a player for the full line
                       </span>
                     )}
@@ -1205,10 +1238,10 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
               ) : (
                 <>
                   <div className="mb-2 flex items-center justify-between gap-2">
-                    <h3 className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-muted">
+                    <h3 className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted">
                       Projected player lines
                     </h3>
-                    <span className="text-[10px] text-muted">
+                    <span className="text-[11px] text-muted">
                       Scheduled game
                     </span>
                   </div>
@@ -1216,10 +1249,10 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
 
                   <div className="mt-5">
                     <div className="mb-2 flex items-center justify-between gap-2">
-                      <h3 className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-muted">
+                      <h3 className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted">
                         Market lines
                       </h3>
-                      <span className="text-[10px] text-muted">
+                      <span className="text-[11px] text-muted">
                         Model vs book
                       </span>
                     </div>
@@ -1240,7 +1273,7 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
             </div>
 
             <div className="px-5 pb-8">
-              <h3 className="mb-2 text-[9.5px] font-bold uppercase tracking-[0.16em] text-muted">
+              <h3 className="mb-2 text-[11px] font-bold uppercase tracking-[0.16em] text-muted">
                 Game ledger
               </h3>
               <div className="divide-y divide-line rounded-lg border border-line bg-surface">
@@ -1250,7 +1283,7 @@ export function GameDetailDrawer({ game, onClose }: GameDetailDrawerProps) {
                     <span className="inline-flex items-center gap-1.5">
                       {!hasScore && game.status === "scheduled" && (
                         <span
-                          className="h-1.5 w-1.5 rounded-full bg-signal"
+                          className="h-1.5 w-1.5 rounded-full bg-court"
                           aria-hidden="true"
                         />
                       )}

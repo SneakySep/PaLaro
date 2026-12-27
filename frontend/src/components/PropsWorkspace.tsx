@@ -85,10 +85,10 @@ function DateRail({
   return (
     <div className="panel p-2.5">
       <div className="flex items-center justify-between gap-2 px-1 pb-2">
-        <span className="text-[10.5px] font-bold uppercase tracking-[0.16em] text-muted">
-          Slate date
+        <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
+          Slate date · US Eastern
         </span>
-        <span className="text-[10px] text-muted">
+        <span className="text-[11px] text-muted">
           {loading
             ? "Loading…"
             : `${dates.length} upcoming ${dates.length === 1 ? "date" : "dates"}`}
@@ -104,7 +104,7 @@ function DateRail({
               type="button"
               onClick={() => onSelect(entry.date)}
               aria-pressed={active}
-              className={`relative flex shrink-0 flex-col items-start overflow-hidden rounded-md border px-3 py-1.5 text-left transition-colors ${
+              className={`tap relative flex shrink-0 flex-col items-start overflow-hidden rounded-md border px-3 py-1.5 text-left transition-colors ${
                 active
                   ? "border-transparent bg-league text-league-ink"
                   : "border-line bg-surface text-ink hover:border-line-strong hover:bg-surface-muted/50"
@@ -112,7 +112,7 @@ function DateRail({
             >
               {active && (
                 <span
-                  className="absolute inset-x-0 top-0 h-[2px] bg-signal"
+                  className="absolute inset-x-0 top-0 h-[2px] bg-court"
                   aria-hidden="true"
                 />
               )}
@@ -121,7 +121,7 @@ function DateRail({
                   {weekday}
                 </span>
                 <span
-                  className={`text-[10px] ${
+                  className={`text-[11px] ${
                     active ? "text-league-muted" : "text-muted"
                   }`}
                 >
@@ -129,7 +129,7 @@ function DateRail({
                 </span>
               </span>
               <span
-                className={`mt-0.5 text-[10.5px] tabular-nums ${
+                className={`mt-0.5 text-[12px] tabular-nums ${
                   active ? "text-league-muted" : "text-muted"
                 }`}
               >
@@ -154,7 +154,7 @@ function GameRail({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className="mr-0.5 text-[10.5px] font-bold uppercase tracking-[0.16em] text-muted">
+      <span className="mr-0.5 text-[12px] font-bold uppercase tracking-[0.12em] text-muted">
         Game
       </span>
       {games.map((game) => {
@@ -165,8 +165,9 @@ function GameRail({
             type="button"
             onClick={() => onSelect(game.game_id)}
             aria-pressed={active}
+            aria-label={`${game.away_name} at ${game.home_name}`}
             title={`${game.away_name} at ${game.home_name}`}
-            className={`inline-flex min-h-8 shrink-0 items-center gap-1 rounded-md border px-2 text-[10.5px] font-semibold transition-colors ${
+            className={`tap inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md border px-2 text-[12px] font-semibold transition-colors ${
               active
                 ? "border-transparent bg-court text-white dark:text-[#06101f]"
                 : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink"
@@ -174,7 +175,7 @@ function GameRail({
           >
             <TeamBadge abbr={game.away_team} size="xs" />
             <span>{game.away_team}</span>
-            <span className={active ? "text-white/60 dark:text-[#06101f]/60" : "text-muted"}>@</span>
+            <span className={active ? "text-white/70 dark:text-[#06101f]/70" : "text-muted"}>@</span>
             <TeamBadge abbr={game.home_team} size="xs" />
             <span>{game.home_team}</span>
           </button>
@@ -231,38 +232,48 @@ function MarketCell({
       aria-pressed={Boolean(activeLeg)}
       aria-label={`${player.name} ${market.label} ${direction} ${line}, ${formatPercent(probability, 0)}${bookPrice != null ? ` at ${market.bookmaker} ${bookPrice.toFixed(2)}` : ""}${includeAvailability ? " with DNP counted as a loss" : ""}`}
       title={`${market.label} projection ${market.projection.toFixed(1)} · ${direction} ${line} · ${formatPercent(probability, 1)}${bookPrice != null ? ` · ${market.bookmaker} ${bookPrice.toFixed(2)}` : ""}${disabled ? " · parlay is full" : ""}`}
-      className={`flex min-h-[58px] flex-col rounded-md border px-1.5 py-1.5 text-left transition-colors ${
+      className={`tap flex min-h-[86px] w-[118px] shrink-0 flex-col justify-between rounded-md border px-2 py-2 text-left transition-colors sm:w-auto sm:shrink ${
         activeLeg
-          ? "border-court bg-court-soft"
+          ? "border-court bg-court-soft ring-1 ring-court/20"
           : "border-line bg-surface hover:border-line-strong hover:bg-surface-muted/50"
       } disabled:cursor-not-allowed disabled:opacity-35`}
     >
       <span className="flex items-center justify-between gap-1">
-        <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-muted">
+        <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted">
           {STAT_SHORT[stat]}
         </span>
         <span className="flex items-center gap-1">
           {bookPrice != null && (
-            <span className="text-[10px] font-semibold tabular-nums text-muted">
+            <span className="text-[11px] font-semibold tabular-nums text-muted">
               {bookPrice.toFixed(2)}
             </span>
           )}
           {activeLeg && (
-            <span
-              className="h-1.5 w-1.5 shrink-0 rounded-full bg-court"
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="shrink-0 text-court"
               aria-hidden="true"
-            />
+            >
+              <path d="M20 6L9 17l-5-5" />
+            </svg>
           )}
         </span>
       </span>
-      <span className="stat-value mt-0.5 text-[19px] text-ink">
-        {market.projection.toFixed(1)}
+      <span className="whitespace-nowrap font-display text-[16px] font-extrabold leading-none text-ink xl:text-[18px]">
+        {direction === "over" ? "Over" : "Under"} {line}
       </span>
-      <span className="mt-1 flex items-baseline justify-between gap-1 text-[10.5px] tabular-nums text-muted">
+      <span className="flex flex-wrap items-baseline justify-between gap-x-1 text-[11px] tabular-nums text-muted">
         <span className="whitespace-nowrap">
-          {direction === "over" ? "O" : "U"} {line}
+          Proj {market.projection.toFixed(1)}
         </span>
-        <span className="whitespace-nowrap">
+        <span className="whitespace-nowrap font-semibold text-ink">
           {formatPercent(probability, 0)}
         </span>
       </span>
@@ -289,13 +300,13 @@ function PlayerRow({
         <p className="truncate text-[12.5px] font-semibold leading-tight text-ink">
           {player.name}
         </p>
-        <p className="mt-0.5 flex items-center gap-1.5 text-[10px] tabular-nums text-muted">
+        <p className="mt-0.5 flex items-center gap-1.5 text-[11px] tabular-nums text-muted">
           <span>{player.projected_minutes.toFixed(1)} min</span>
           <span aria-hidden="true">·</span>
           <span>{formatPercent(player.play_probability, 0)} play</span>
         </p>
       </div>
-      <div className="grid grid-cols-5 gap-1 sm:contents">
+      <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 sm:mx-0 sm:contents sm:gap-1.5 sm:overflow-visible sm:px-0 sm:pb-0">
         {(Object.keys(STAT_SHORT) as PropStat[]).map((stat) => (
           <MarketCell
             key={stat}
@@ -336,8 +347,8 @@ function TeamBlock({
         <span className="font-display text-[14px] font-extrabold uppercase tracking-[0.06em] text-ink">
           {abbr}
         </span>
-        <span className="truncate text-[10.5px] text-muted">{name}</span>
-        <span className="ml-auto shrink-0 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-muted">
+        <span className="truncate text-[12px] text-muted">{name}</span>
+        <span className="ml-auto shrink-0 text-[12px] font-semibold uppercase tracking-[0.1em] text-muted">
           {players.length} {players.length === 1 ? "player" : "players"}
         </span>
       </header>
@@ -400,7 +411,7 @@ function ProjectionBoard({
             <span className="font-display text-[17px] font-extrabold leading-none tracking-[-0.01em] text-ink">
               {game.away_name}
             </span>
-            <span className="font-display text-[10px] font-bold uppercase tracking-[0.16em] text-muted">
+            <span className="font-display text-[11px] font-bold uppercase tracking-[0.16em] text-muted">
               at
             </span>
             <TeamBadge abbr={game.home_team} size="sm" />
@@ -408,7 +419,7 @@ function ProjectionBoard({
               {game.home_name}
             </span>
           </div>
-          <p className="mt-1.5 text-[10px] text-muted">
+          <p className="mt-1.5 text-[11px] text-muted">
             {weekday}, {monthDay} · {game.players.length} projected players ·{" "}
             {includeAvailability
               ? "DNP counts as a loss"
@@ -418,12 +429,6 @@ function ProjectionBoard({
               : ""}
           </p>
         </div>
-        <span
-          className="shrink-0 rounded border border-line bg-surface-muted/60 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted"
-          title={`NBA game ${game.game_id}`}
-        >
-          GAME {game.game_id}
-        </span>
       </div>
 
       <div className="flex flex-col divide-y divide-line">
@@ -448,11 +453,11 @@ function ProjectionBoard({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface-muted/25 px-3.5 py-2">
-        <p className="text-[10.5px] leading-4 text-muted">
-          Numbers under each market are the projection; the line and price show
-          the current over/under.
+        <p className="text-[12px] leading-4 text-muted">
+          The line leads; the projection and model probability sit below it.
+          Book price shows when the line matches the sportsbook.
         </p>
-        <p className="text-[10.5px] text-muted">
+        <p className="text-[12px] text-muted">
           Tap a market to {limitReached ? "remove or replace" : "add"} a leg
         </p>
       </div>
@@ -547,6 +552,38 @@ export function PropsWorkspace({
   const legsRef = useRef<PropLeg[]>(legs);
   const [availability, setAvailability] = useState(includeAvailability);
   const [odds, setOdds] = useState(oddsParam);
+  const [syncedUrl, setSyncedUrl] = useState({
+    legsParam,
+    includeAvailability,
+    oddsParam,
+  });
+
+  // Keep local controls in step with browser back/forward or a pasted URL
+  // while the props tab stays mounted. Adjusting during render avoids an
+  // extra stale frame from an effect.
+  if (
+    syncedUrl.legsParam !== legsParam ||
+    syncedUrl.includeAvailability !== includeAvailability ||
+    syncedUrl.oddsParam !== oddsParam
+  ) {
+    const previous = syncedUrl;
+    setSyncedUrl({ legsParam, includeAvailability, oddsParam });
+    if (previous.legsParam !== legsParam) {
+      setLegs(parseLegsParam(legsParam));
+    }
+    if (previous.includeAvailability !== includeAvailability) {
+      setAvailability(includeAvailability);
+    }
+    if (previous.oddsParam !== oddsParam) {
+      setOdds(oddsParam);
+    }
+  }
+
+  // Keep the latest legs in a ref for event handlers that compose two edits
+  // in the same tick. The ref is synced after commit, never during render.
+  useEffect(() => {
+    legsRef.current = legs;
+  }, [legs]);
 
   // A leg from a different slate can survive in a hand-edited URL. Keep it out
   // of pricing and tell the user instead of sending an invalid request.
@@ -672,7 +709,7 @@ export function PropsWorkspace({
 
       {((features?.prop_games ?? null) != null ||
         (features && !features.alternate_lines)) && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-court/20 bg-court-soft px-3 py-2 text-[10.5px] leading-4 text-court">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-court/20 bg-court-soft px-3 py-2 text-[12px] leading-4 text-court">
           <span className="font-bold uppercase tracking-[0.1em]">
             {user?.plan.name ?? "Current"} plan
           </span>
@@ -692,7 +729,7 @@ export function PropsWorkspace({
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-baseline gap-1.5 text-[10.5px] text-muted">
+        <p className="flex items-baseline gap-1.5 text-[12px] text-muted">
           <span className="stat-value text-[15px] text-ink">
             {games.length}
           </span>
@@ -703,7 +740,7 @@ export function PropsWorkspace({
           </span>
           projected players
         </p>
-        <p className="text-[10px] text-muted">
+        <p className="text-[11px] text-muted">
           Tap a market to add it. Prices are model probabilities, not book
           quotes.
         </p>
@@ -748,15 +785,25 @@ export function PropsWorkspace({
               odds={odds}
               onOddsChange={changeOdds}
               onPatchLeg={(index, patch) => {
+                const target = validLegs[index];
+                if (!target) return;
+                const targetKey = legKey(target.player_id, target.stat);
                 commitLegs((current) =>
-                  current.map((leg, legIndex) =>
-                    legIndex === index ? { ...leg, ...patch } : leg
+                  current.map((leg) =>
+                    legKey(leg.player_id, leg.stat) === targetKey
+                      ? { ...leg, ...patch }
+                      : leg
                   )
                 );
               }}
               onRemoveLeg={(index) => {
+                const target = validLegs[index];
+                if (!target) return;
+                const targetKey = legKey(target.player_id, target.stat);
                 commitLegs((current) =>
-                  current.filter((_, legIndex) => legIndex !== index)
+                  current.filter(
+                    (leg) => legKey(leg.player_id, leg.stat) !== targetKey
+                  )
                 );
               }}
               onClear={() => commitLegs(() => [])}
@@ -775,7 +822,7 @@ export function PropsWorkspace({
           <span className="text-[11.5px] font-semibold">
             {validLegs.length} {validLegs.length === 1 ? "leg" : "legs"} in slip
           </span>
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-signal">
+          <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-white underline decoration-white/50 underline-offset-4">
             Review slip
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M9 18l6-6-6-6" />

@@ -22,17 +22,29 @@ function trendLabel(trend: number): string {
 }
 
 function rankClass(rank: number): string {
-  if (rank === 1) return "bg-signal text-white";
+  if (rank === 1) return "bg-court text-white";
   if (rank <= 3) return "bg-league text-league-ink";
   return "bg-surface-muted text-muted";
 }
 
+function netClass(net: number): string {
+  if (net > 0) return "text-positive";
+  if (net < 0) return "text-signal";
+  return "text-muted";
+}
+
+function trendClass(trend: number): string {
+  if (trend > 0) return "text-positive";
+  if (trend < 0) return "text-signal";
+  return "text-muted";
+}
+
 function RankingsTable({ rows }: { rows: TeamRanking[] }) {
   return (
-    <div className="overflow-x-auto rounded-2xl border border-line bg-surface shadow-[var(--panel-shadow)]">
+    <div className="hidden overflow-x-auto rounded-2xl border border-line bg-surface shadow-[var(--panel-shadow)] lg:block">
       <table className="w-full min-w-[860px] border-collapse text-[11.5px]">
         <thead>
-          <tr className="border-b border-line bg-surface-muted/35 text-[8.5px] uppercase tracking-[0.12em] text-muted">
+          <tr className="border-b border-line bg-surface-muted/35 text-[11px] uppercase tracking-[0.12em] text-muted">
             <th scope="col" className="px-3 py-2.5 text-left font-bold">
               Rank
             </th>
@@ -83,11 +95,11 @@ function RankingsTable({ rows }: { rows: TeamRanking[] }) {
               <td className="px-3 py-2">
                 <Link
                   href={`/teams/${row.abbr}`}
-                  className="flex min-w-0 items-center gap-2 font-semibold text-ink hover:text-link"
+                  className="flex min-w-0 items-center gap-2 font-semibold text-ink transition-colors hover:text-court"
                 >
                   <TeamBadge abbr={row.abbr} size="xs" />
                   <span className="truncate">{row.name}</span>
-                  <span className="text-[9px] font-bold uppercase tracking-[0.08em] text-muted">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted">
                     {row.conference}
                   </span>
                 </Link>
@@ -96,9 +108,9 @@ function RankingsTable({ rows }: { rows: TeamRanking[] }) {
                 {row.wins}–{row.losses}
               </td>
               <td
-                className={`px-2 py-2 text-right font-semibold tabular-nums ${
-                  row.net_rating >= 0 ? "text-court" : "text-signal"
-                }`}
+                className={`px-2 py-2 text-right font-semibold tabular-nums ${netClass(
+                  row.net_rating
+                )}`}
               >
                 {signed(row.net_rating)}
               </td>
@@ -118,13 +130,9 @@ function RankingsTable({ rows }: { rows: TeamRanking[] }) {
                 {row.power_score.toFixed(1)}
               </td>
               <td
-                className={`px-3 py-2 text-right tabular-nums font-semibold ${
-                  row.trend > 0
-                    ? "text-court"
-                    : row.trend < 0
-                      ? "text-signal"
-                      : "text-muted"
-                }`}
+                className={`px-3 py-2 text-right font-semibold tabular-nums ${trendClass(
+                  row.trend
+                )}`}
                 title={`Season rank ${row.rank} · recent-form rank ${
                   row.rank - row.trend
                 }`}
@@ -136,6 +144,78 @@ function RankingsTable({ rows }: { rows: TeamRanking[] }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+function RankingsCards({ rows }: { rows: TeamRanking[] }) {
+  return (
+    <ul className="flex flex-col gap-2.5 lg:hidden">
+      {rows.map((row) => (
+        <li key={row.abbr} className="panel p-3.5">
+          <div className="flex items-center gap-3">
+            <span
+              className={`stat-value inline-flex h-7 min-w-7 shrink-0 items-center justify-center rounded px-1.5 text-[12px] ${rankClass(
+                row.rank
+              )}`}
+            >
+              {row.rank}
+            </span>
+            <TeamBadge abbr={row.abbr} size="sm" />
+            <Link
+              href={`/teams/${row.abbr}`}
+              className="min-w-0 flex-1 rounded-md"
+            >
+              <span className="block truncate text-[13px] font-semibold text-ink">
+                {row.name}
+              </span>
+              <span className="mt-0.5 block text-[11px] font-bold uppercase tracking-[0.08em] text-muted">
+                {row.conference} · {row.wins}–{row.losses}
+              </span>
+            </Link>
+            <div className="shrink-0 text-right">
+              <p
+                className={`stat-value text-[20px] leading-none ${netClass(
+                  row.net_rating
+                )}`}
+              >
+                {signed(row.net_rating)}
+              </p>
+              <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                Net
+              </p>
+            </div>
+          </div>
+
+          <dl className="mt-3 grid grid-cols-3 gap-x-3 gap-y-2 border-t border-line pt-2.5">
+            {[
+              { label: "Off", value: row.off_rating.toFixed(1) },
+              { label: "Def", value: row.def_rating.toFixed(1) },
+              { label: "Pace", value: row.pace.toFixed(1) },
+              { label: "L10", value: `${row.last10_wins}–${row.last10_losses}` },
+              { label: "Power", value: row.power_score.toFixed(1) },
+              {
+                label: "Trend",
+                value: trendLabel(row.trend),
+                tone: trendClass(row.trend),
+              },
+            ].map((stat) => (
+              <div key={stat.label} className="min-w-0">
+                <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                  {stat.label}
+                </dt>
+                <dd
+                  className={`mt-0.5 text-[12px] font-semibold tabular-nums ${
+                    stat.tone ?? "text-ink"
+                  }`}
+                >
+                  {stat.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -175,10 +255,8 @@ export function RankingsView() {
   const header = (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <p className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-signal">
-          League table
-        </p>
-        <h1 className="font-display mt-2 text-[38px] font-black leading-[0.95] tracking-[-0.015em] text-ink sm:text-[46px]">
+        <p className="eyebrow">League table</p>
+        <h1 className="font-display mt-3 text-[38px] font-black leading-[0.95] tracking-[-0.015em] text-ink sm:text-[46px]">
           Power rankings
         </h1>
         <p className="mt-2 max-w-2xl text-[12px] leading-relaxed text-muted">
@@ -198,7 +276,7 @@ export function RankingsView() {
               type="button"
               aria-pressed={conference === item}
               onClick={() => setConference(item)}
-              className={`rounded-md px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.08em] transition-colors ${
+              className={`tap min-h-9 rounded-md px-3 text-[12px] font-bold uppercase tracking-[0.08em] transition-colors ${
                 conference === item
                   ? "bg-league text-league-ink"
                   : "text-muted hover:text-ink"
@@ -285,10 +363,13 @@ export function RankingsView() {
               description="Rankings appear after the season has final results."
             />
           ) : (
-            <RankingsTable rows={rows} />
+            <>
+              <RankingsTable rows={rows} />
+              <RankingsCards rows={rows} />
+            </>
           )}
         </div>
-        <p className="mt-3 text-[10.5px] leading-relaxed text-muted">
+        <p className="mt-3 text-[12px] leading-relaxed text-muted">
           Power score is a presentation ranking, not a win probability. Net,
           off, and def ratings are points per 100 possessions; pace is estimated
           possessions per game.

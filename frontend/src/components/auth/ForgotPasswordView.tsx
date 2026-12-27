@@ -52,7 +52,7 @@ export function ForgotPasswordView() {
             <strong className="text-ink">{email.trim()}</strong>, a password
             reset link is on its way. It expires in four hours.
           </p>
-          <p className="mt-3 text-[10.5px] leading-5 text-muted">
+          <p className="mt-3 text-[12px] leading-5 text-muted">
             Did not get it? Check spam, then{" "}
             <button
               type="button"
@@ -89,7 +89,7 @@ export function ForgotPasswordView() {
 
           <form onSubmit={submit} className="mt-5 flex flex-col gap-3.5">
             <label className="flex flex-col gap-1.5">
-              <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+              <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                 Email
               </span>
               <input
@@ -119,7 +119,7 @@ export function ForgotPasswordView() {
             </button>
           </form>
 
-          <p className="mt-4 text-center text-[10.5px] text-muted">
+          <p className="mt-4 text-center text-[12px] text-muted">
             Remembered it?{" "}
             <Link href="/login" className="text-link">
               Sign in

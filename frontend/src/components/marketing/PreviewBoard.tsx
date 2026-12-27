@@ -6,12 +6,6 @@ import { useQuery } from "@tanstack/react-query";
 import { getPublicPreview } from "@/lib/api";
 import { TeamBadge } from "@/components/ui/TeamBadge";
 
-function implied(prob: number): string {
-  return prob >= 0.5
-    ? `${(prob * 100).toFixed(1)}% home`
-    : `${((1 - prob) * 100).toFixed(1)}% away`;
-}
-
 export function PreviewBoard() {
   const previewQuery = useQuery({
     queryKey: ["public", "preview"],
@@ -29,11 +23,11 @@ export function PreviewBoard() {
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-signal opacity-60" />
             <span className="relative inline-flex h-2 w-2 rounded-full bg-signal" />
           </span>
-          <p className="text-[9.5px] font-bold uppercase tracking-[0.16em]">
+          <p className="text-[11px] font-bold uppercase tracking-[0.16em]">
             Free board · Today
           </p>
         </div>
-        <p className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-league-muted">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-league-muted">
           {previewQuery.isSuccess
             ? `${games.length} game${games.length === 1 ? "" : "s"}`
             : "Preview"}
@@ -55,16 +49,26 @@ export function PreviewBoard() {
 
         {previewQuery.isError && (
           <div className="px-4 py-8 text-center">
-            <p className="text-[12px] font-medium text-ink">
-              The board is refreshing.
+            <p className="text-[13px] font-semibold text-ink">
+              Preview unavailable
             </p>
-            <p className="mt-1 text-[10.5px] leading-4 text-muted">
-              The model is loading the next slate. Check back in a minute, or
+            <p className="mt-1 text-[12px] leading-5 text-muted">
+              We couldn&apos;t load today&apos;s free board. Try again, or
               create an account to get the full seven-day board.
             </p>
-            <Link href="/signup" className="btn btn-primary mt-4 min-h-9">
-              Create an account
-            </Link>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => previewQuery.refetch()}
+                disabled={previewQuery.isFetching}
+                className="btn min-h-10"
+              >
+                {previewQuery.isFetching ? "Retrying…" : "Try again"}
+              </button>
+              <Link href="/signup" className="btn btn-primary min-h-10">
+                Create an account
+              </Link>
+            </div>
           </div>
         )}
 
@@ -73,7 +77,7 @@ export function PreviewBoard() {
             <p className="text-[12px] font-medium text-ink">
               No games on the board today.
             </p>
-            <p className="mt-1 text-[10.5px] leading-4 text-muted">
+            <p className="mt-1 text-[12px] leading-4 text-muted">
               The next slate appears here as soon as it is priced.
             </p>
           </div>
@@ -100,7 +104,7 @@ export function PreviewBoard() {
                   {game.away_team} <span className="text-muted">at</span>{" "}
                   {game.home_team}
                 </p>
-                <p className="mt-0.5 text-[10px] text-muted">
+                <p className="mt-0.5 text-[11px] text-muted">
                   Model favors{" "}
                   <span className="font-semibold text-ink">{favorite}</span>{" "}
                   over {underdog}
@@ -110,7 +114,7 @@ export function PreviewBoard() {
                 <p className="stat-value text-[20px] text-ink">
                   {(prob * 100).toFixed(1)}%
                 </p>
-                <p className="text-[9px] text-muted">{implied(game.home_win_prob)}</p>
+                <p className="text-[11px] text-muted">win probability</p>
               </div>
             </div>
           );
@@ -118,12 +122,13 @@ export function PreviewBoard() {
       </div>
 
       <div className="flex items-center justify-between gap-2 border-t border-line bg-surface-muted/40 px-4 py-2.5">
-        <p className="text-[9.5px] leading-4 text-muted">
-          Three-game preview. The full board includes props and parlays.
+        <p className="text-[11px] leading-4 text-muted">
+          A free look at today&apos;s board. The full slate adds props,
+          parlays, and every upcoming date.
         </p>
         <Link
           href="/signup"
-          className="shrink-0 text-[10px] font-semibold text-link"
+          className="shrink-0 text-[11px] font-semibold text-link"
         >
           Unlock all
         </Link>

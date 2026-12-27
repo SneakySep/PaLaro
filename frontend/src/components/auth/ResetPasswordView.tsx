@@ -61,7 +61,7 @@ export function ResetPasswordView() {
         >
           Request a new link
         </Link>
-        <p className="mt-4 text-center text-[10.5px] text-muted">
+        <p className="mt-4 text-center text-[12px] text-muted">
           <Link href="/login" className="text-link">
             Back to sign in
           </Link>
@@ -108,7 +108,7 @@ export function ResetPasswordView() {
 
       <form onSubmit={submit} className="mt-5 flex flex-col gap-3.5">
         <label className="flex flex-col gap-1.5">
-          <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
             New password
           </span>
           <input
@@ -125,7 +125,7 @@ export function ResetPasswordView() {
           />
         </label>
         <label className="flex flex-col gap-1.5">
-          <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
             Confirm new password
           </span>
           <input
@@ -141,7 +141,7 @@ export function ResetPasswordView() {
           />
         </label>
         {!matches && (
-          <p className="text-[10.5px] text-signal">
+          <p className="text-[12px] text-signal">
             The passwords do not match yet.
           </p>
         )}

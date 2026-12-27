@@ -164,23 +164,23 @@ export function PlanCards({
             {featured && (
               <>
                 <span
-                  className="absolute inset-x-0 top-0 h-[3px] bg-signal"
+                  className="absolute inset-x-0 top-0 h-[3px] bg-court"
                   aria-hidden="true"
                 />
-                <span className="absolute right-4 top-4 rounded-full bg-signal px-2 py-0.5 text-[8.5px] font-bold uppercase tracking-[0.12em] text-white">
+                <span className="absolute right-4 top-4 rounded-full bg-court px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.12em] text-white dark:text-[#06101f]">
                   Most popular
                 </span>
               </>
             )}
 
-            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted">
+            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted">
               {plan.name}
             </p>
             <p className="mt-2 flex items-baseline gap-1.5">
               <span className="stat-value text-[38px] text-ink">
                 {formatPeso(plan.price_cents, plan.currency)}
               </span>
-              <span className="text-[10.5px] text-muted">/ {days} days</span>
+              <span className="text-[12px] text-muted">/ {days} days</span>
             </p>
             <p className="mt-1.5 text-[11.5px] leading-5 text-muted">
               {copy.tagline} One plan, full access, no lock-in.

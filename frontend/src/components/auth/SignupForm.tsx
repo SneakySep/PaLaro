@@ -31,7 +31,7 @@ function AuthAside() {
       </div>
 
       <div className="relative my-auto max-w-md py-10">
-        <p className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[9px] font-bold uppercase tracking-[0.18em] text-league-muted">
+        <p className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.18em] text-league-muted">
           <span className="h-1.5 w-1.5 rounded-full bg-signal" aria-hidden="true" />
           Start in minutes
         </p>
@@ -76,7 +76,7 @@ function AuthAside() {
         </ul>
       </div>
 
-      <p className="relative text-[9px] font-semibold uppercase tracking-[0.16em] text-league-muted">
+      <p className="relative text-[11px] font-semibold uppercase tracking-[0.16em] text-league-muted">
         18+ only · Play responsibly · Season 2026
       </p>
     </section>
@@ -156,7 +156,7 @@ function WaitlistPanel({ siteKey }: { siteKey?: string | null }) {
 
       <form onSubmit={submit} className="mt-6 flex flex-col gap-4">
         <label className="flex flex-col gap-1.5">
-          <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
             Email
           </span>
           <input
@@ -170,7 +170,7 @@ function WaitlistPanel({ siteKey }: { siteKey?: string | null }) {
           />
         </label>
         <label className="flex flex-col gap-1.5">
-          <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
             Name <span className="font-normal normal-case">(optional)</span>
           </span>
           <input
@@ -182,7 +182,7 @@ function WaitlistPanel({ siteKey }: { siteKey?: string | null }) {
           />
         </label>
         <label className="flex flex-col gap-1.5">
-          <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
             What are you looking for?{" "}
             <span className="font-normal normal-case">(optional)</span>
           </span>
@@ -377,7 +377,7 @@ export function SignupContent() {
 
       <form onSubmit={submit} className="mt-5 flex flex-col gap-3.5">
         <label className="flex flex-col gap-1.5">
-          <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
             Name
           </span>
           <input
@@ -392,7 +392,7 @@ export function SignupContent() {
         </label>
 
         <label className="flex flex-col gap-1.5">
-          <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
             Email
           </span>
           <input
@@ -408,7 +408,7 @@ export function SignupContent() {
 
         <div className="grid gap-3.5 sm:grid-cols-2">
           <label className="flex flex-col gap-1.5">
-            <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
               Password
             </span>
             <input
@@ -424,7 +424,7 @@ export function SignupContent() {
             />
           </label>
           <label className="flex flex-col gap-1.5">
-            <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
               Confirm password
             </span>
             <input
@@ -441,14 +441,14 @@ export function SignupContent() {
           </label>
         </div>
         {!passwordsMatch && (
-          <p className="text-[10.5px] text-signal">
+          <p className="text-[12px] text-signal">
             The passwords do not match yet.
           </p>
         )}
 
         {config?.signup_requires_access_code && (
           <label className="flex flex-col gap-1.5">
-            <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
               Access code
             </span>
             <input
@@ -462,7 +462,7 @@ export function SignupContent() {
         )}
 
         <div className="mt-1 space-y-2.5 rounded-lg border border-line bg-surface-muted/30 p-3">
-          <label className="flex items-start gap-2.5 text-[10.5px] leading-5 text-muted">
+          <label className="flex items-start gap-2.5 text-[12px] leading-5 text-muted">
             <input
               type="checkbox"
               checked={acceptTerms}
@@ -482,7 +482,7 @@ export function SignupContent() {
               .
             </span>
           </label>
-          <label className="flex items-start gap-2.5 text-[10.5px] leading-5 text-muted">
+          <label className="flex items-start gap-2.5 text-[12px] leading-5 text-muted">
             <input
               type="checkbox"
               checked={ageConfirmed}
@@ -495,7 +495,7 @@ export function SignupContent() {
               responsible for how I use these predictions.
             </span>
           </label>
-          <label className="flex items-start gap-2.5 text-[10.5px] leading-5 text-muted">
+          <label className="flex items-start gap-2.5 text-[12px] leading-5 text-muted">
             <input
               type="checkbox"
               checked={marketing}
@@ -530,7 +530,7 @@ export function SignupContent() {
         </Link>
       </p>
 
-      <p className="mt-4 text-center text-[9.5px] leading-4 text-muted">
+      <p className="mt-4 text-center text-[11px] leading-4 text-muted">
         By creating an account you confirm you are 18 or older. PaLaro is an
         analytics service, not a sportsbook.
       </p>

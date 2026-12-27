@@ -118,14 +118,14 @@ function TabBar() {
             <li key={item.href} className="relative">
               {active && (
                 <span
-                  className="absolute inset-x-0 top-0 mx-auto h-[2px] w-8 rounded-full bg-signal"
+                  className="absolute inset-x-0 top-0 mx-auto h-[2px] w-8 rounded-full bg-court"
                   aria-hidden="true"
                 />
               )}
               <Link
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={`flex min-h-14 flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors ${
+                className={`flex min-h-14 flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors ${
                   active ? "text-court" : "text-muted"
                 }`}
               >

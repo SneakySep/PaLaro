@@ -75,7 +75,7 @@ export function ActivateForm() {
           <Logo href="/login" tone="light" showTagline />
           <Link
             href="/login"
-            className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-league-muted transition-colors hover:text-white"
+            className="inline-flex items-center gap-1 text-[12px] font-semibold text-league-muted transition-colors hover:text-white"
           >
             <svg
               width="12"
@@ -121,7 +121,7 @@ export function ActivateForm() {
               )}
 
               <label className="flex flex-col gap-1.5">
-                <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+                <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                   New password
                 </span>
                 <input
@@ -138,7 +138,7 @@ export function ActivateForm() {
               </label>
 
               <label className="flex flex-col gap-1.5">
-                <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+                <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                   Confirm password
                 </span>
                 <input
@@ -163,7 +163,7 @@ export function ActivateForm() {
             </form>
           )}
 
-          <p className="mt-5 border-t border-line pt-4 text-[10.5px] leading-4 text-muted">
+          <p className="mt-5 border-t border-line pt-4 text-[12px] leading-4 text-muted">
             Already activated?{" "}
             <Link href="/login" className="text-link">
               Sign in
@@ -172,7 +172,7 @@ export function ActivateForm() {
           </p>
         </div>
 
-        <p className="mt-5 text-center text-[9.5px] font-semibold uppercase tracking-[0.16em] text-league-muted">
+        <p className="mt-5 text-center text-[11px] font-semibold uppercase tracking-[0.16em] text-league-muted">
           Invite-only access · Season 2026
         </p>
       </div>

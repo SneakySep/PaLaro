@@ -77,7 +77,7 @@ function StatusPill({ status }: { status: string }) {
   );
   return (
     <span
-      className={`inline-flex rounded-full border px-1.5 py-0.5 text-[8.5px] font-bold uppercase tracking-[0.08em] ${
+      className={`inline-flex rounded-full border px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-[0.08em] ${
         positive
           ? "border-positive/25 bg-positive-soft text-positive"
           : warning
@@ -101,11 +101,11 @@ function Metric({
 }) {
   return (
     <div className="bg-surface px-4 py-3.5">
-      <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+      <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
         {label}
       </p>
       <p className="stat-value mt-1.5 text-[26px] text-ink">{value}</p>
-      {hint && <p className="mt-1 text-[9px] text-muted">{hint}</p>}
+      {hint && <p className="mt-1 text-[11px] text-muted">{hint}</p>}
     </div>
   );
 }
@@ -373,7 +373,7 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
                     <button
                       type="button"
                       onClick={() => void revenueQuery.refetch()}
-                      className="btn min-h-8 text-[10px]"
+                      className="btn min-h-8 text-[11px]"
                     >
                       Refresh
                     </button>
@@ -385,7 +385,7 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-[760px] border-collapse text-left">
                         <thead>
-                          <tr className="border-b border-line bg-surface-muted/35 text-[9px] font-bold uppercase tracking-[0.12em] text-muted">
+                          <tr className="border-b border-line bg-surface-muted/35 text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
                             <th className="px-4 py-2.5">Customer</th>
                             <th className="px-3 py-2.5">Provider</th>
                             <th className="px-3 py-2.5">Amount</th>
@@ -406,7 +406,7 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
                                 <td className="px-4 py-2.5 text-[11px] text-ink">
                                   {payment.email ?? "—"}
                                 </td>
-                                <td className="px-3 py-2.5 text-[10px] text-muted">
+                                <td className="px-3 py-2.5 text-[11px] text-muted">
                                   {payment.provider}
                                   {payment.method ? ` · ${payment.method}` : ""}
                                 </td>
@@ -416,7 +416,7 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
                                     payment.currency
                                   )}
                                   {payment.refunded_cents > 0 && (
-                                    <span className="block text-[9px] font-normal text-muted">
+                                    <span className="block text-[11px] font-normal text-muted">
                                       {formatMoney(
                                         payment.refunded_cents,
                                         payment.currency
@@ -428,7 +428,7 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
                                 <td className="px-3 py-2.5">
                                   <StatusPill status={payment.status} />
                                 </td>
-                                <td className="px-3 py-2.5 text-[10px] text-muted">
+                                <td className="px-3 py-2.5 text-[11px] text-muted">
                                   {formatDateTime(payment.paid_at)}
                                 </td>
                                 <td className="px-3 py-2.5">
@@ -450,12 +450,12 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
                                         );
                                         setRefundReason("");
                                       }}
-                                      className="btn min-h-8 px-2 text-[9.5px]"
+                                      className="btn min-h-8 px-2 text-[11px]"
                                     >
                                       Refund
                                     </button>
                                   ) : (
-                                    <span className="text-[9.5px] text-muted">
+                                    <span className="text-[11px] text-muted">
                                       —
                                     </span>
                                   )}
@@ -476,7 +476,7 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
                         <h3 className="font-display text-[16px] font-extrabold text-ink">
                           Refund payment #{refundTarget.id}
                         </h3>
-                        <p className="mt-1 text-[10.5px] text-muted">
+                        <p className="mt-1 text-[12px] text-muted">
                           {refundTarget.email ?? "Unknown customer"} · up to{" "}
                           {formatMoney(
                             refundTarget.maxCents,
@@ -488,7 +488,7 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
                       <button
                         type="button"
                         onClick={() => setRefundTarget(null)}
-                        className="btn btn-ghost min-h-8 text-[10px]"
+                        className="btn btn-ghost min-h-8 text-[11px]"
                       >
                         Close
                       </button>
@@ -498,7 +498,7 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
                       className="mt-3 grid gap-2 sm:grid-cols-[140px_minmax(0,1fr)_auto]"
                     >
                       <label className="flex flex-col gap-1">
-                        <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-muted">
+                        <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
                           Amount ({refundTarget.currency})
                         </span>
                         <input
@@ -514,7 +514,7 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
                         />
                       </label>
                       <label className="flex flex-col gap-1">
-                        <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-muted">
+                        <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
                           Reason
                         </span>
                         <input
@@ -575,7 +575,7 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px] border-collapse text-left">
                   <thead>
-                    <tr className="border-b border-line bg-surface-muted/35 text-[9px] font-bold uppercase tracking-[0.12em] text-muted">
+                    <tr className="border-b border-line bg-surface-muted/35 text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
                       <th className="px-4 py-2.5">Customer</th>
                       <th className="px-3 py-2.5">Provider</th>
                       <th className="px-3 py-2.5">Status</th>
@@ -592,21 +592,21 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
                         <td className="px-4 py-2.5 text-[11px] text-ink">
                           {subscription.email ?? "—"}
                         </td>
-                        <td className="px-3 py-2.5 text-[10px] text-muted">
+                        <td className="px-3 py-2.5 text-[11px] text-muted">
                           {subscription.provider}
                         </td>
                         <td className="px-3 py-2.5">
                           <StatusPill status={subscription.status} />
                           {subscription.cancel_at_period_end && (
-                            <span className="ml-1 text-[9px] text-muted">
+                            <span className="ml-1 text-[11px] text-muted">
                               cancelling
                             </span>
                           )}
                         </td>
-                        <td className="px-3 py-2.5 text-[10px] text-muted">
+                        <td className="px-3 py-2.5 text-[11px] text-muted">
                           {formatDate(subscription.current_period_end)}
                         </td>
-                        <td className="px-3 py-2.5 text-[10px] text-muted">
+                        <td className="px-3 py-2.5 text-[11px] text-muted">
                           {formatDate(subscription.created_at)}
                         </td>
                       </tr>
@@ -635,7 +635,7 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px] border-collapse text-left">
                   <thead>
-                    <tr className="border-b border-line bg-surface-muted/35 text-[9px] font-bold uppercase tracking-[0.12em] text-muted">
+                    <tr className="border-b border-line bg-surface-muted/35 text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
                       <th className="px-4 py-2.5">Invoice</th>
                       <th className="px-3 py-2.5">Customer</th>
                       <th className="px-3 py-2.5">Total</th>
@@ -650,16 +650,16 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
                         key={invoice.id}
                         className="border-b border-line last:border-0"
                       >
-                        <td className="px-4 py-2.5 text-[10.5px] font-medium text-ink">
+                        <td className="px-4 py-2.5 text-[12px] font-medium text-ink">
                           {invoice.number ?? `#${invoice.id}`}
                         </td>
-                        <td className="px-3 py-2.5 text-[10.5px] text-muted">
+                        <td className="px-3 py-2.5 text-[12px] text-muted">
                           {invoice.email ?? "—"}
                         </td>
-                        <td className="px-3 py-2.5 text-[10.5px] font-semibold tabular-nums text-ink">
+                        <td className="px-3 py-2.5 text-[12px] font-semibold tabular-nums text-ink">
                           {formatMoney(invoice.total_cents, invoice.currency)}
                         </td>
-                        <td className="px-3 py-2.5 text-[10.5px] tabular-nums text-muted">
+                        <td className="px-3 py-2.5 text-[12px] tabular-nums text-muted">
                           {formatMoney(
                             invoice.amount_refunded_cents,
                             invoice.currency
@@ -668,7 +668,7 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
                         <td className="px-3 py-2.5">
                           <StatusPill status={invoice.status} />
                         </td>
-                        <td className="px-3 py-2.5 text-[10px] text-muted">
+                        <td className="px-3 py-2.5 text-[11px] text-muted">
                           {formatDate(invoice.paid_at ?? invoice.created_at)}
                         </td>
                       </tr>
@@ -689,7 +689,7 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
                 <h2 className="font-display text-[18px] font-extrabold tracking-[-0.01em] text-ink">
                   Provider webhooks
                 </h2>
-                <p className="mt-0.5 text-[9.5px] text-muted">
+                <p className="mt-0.5 text-[11px] text-muted">
                   Every event is stored. Replays are safe to run more than once.
                 </p>
               </div>
@@ -715,7 +715,7 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[820px] border-collapse text-left">
                   <thead>
-                    <tr className="border-b border-line bg-surface-muted/35 text-[9px] font-bold uppercase tracking-[0.12em] text-muted">
+                    <tr className="border-b border-line bg-surface-muted/35 text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
                       <th className="px-4 py-2.5">Event</th>
                       <th className="px-3 py-2.5">Type</th>
                       <th className="px-3 py-2.5">Status</th>
@@ -730,27 +730,27 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
                         className="border-b border-line align-top last:border-0"
                       >
                         <td className="px-4 py-2.5">
-                          <p className="font-mono text-[9.5px] text-ink">
+                          <p className="font-mono text-[11px] text-ink">
                             {event.event_id}
                           </p>
-                          <p className="text-[9px] text-muted">{event.provider}</p>
+                          <p className="text-[11px] text-muted">{event.provider}</p>
                           {event.last_error && (
-                            <p className="mt-0.5 max-w-[280px] text-[9px] text-signal">
+                            <p className="mt-0.5 max-w-[280px] text-[11px] text-signal">
                               {event.last_error}
                             </p>
                           )}
                         </td>
-                        <td className="px-3 py-2.5 text-[10px] text-muted">
+                        <td className="px-3 py-2.5 text-[11px] text-muted">
                           {event.event_type}
                         </td>
                         <td className="px-3 py-2.5">
                           <StatusPill status={event.status} />
-                          <span className="ml-1 text-[9px] text-muted">
+                          <span className="ml-1 text-[11px] text-muted">
                             {event.attempts} attempt
                             {event.attempts === 1 ? "" : "s"}
                           </span>
                         </td>
-                        <td className="px-3 py-2.5 text-[10px] text-muted">
+                        <td className="px-3 py-2.5 text-[11px] text-muted">
                           {formatDateTime(event.received_at)}
                         </td>
                         <td className="px-3 py-2.5">
@@ -765,7 +765,7 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
                               replayMutation.isPending ||
                               event.status === "processed"
                             }
-                            className="btn min-h-8 px-2 text-[9.5px]"
+                            className="btn min-h-8 px-2 text-[11px]"
                           >
                             {event.status === "processed" ? "Processed" : "Replay"}
                           </button>
@@ -787,7 +787,7 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
               <h2 className="font-display text-[18px] font-extrabold tracking-[-0.01em] text-ink">
                 Waitlist
               </h2>
-              <span className="text-[9.5px] text-muted">
+              <span className="text-[11px] text-muted">
                 {waitlistQuery.data?.length ?? 0} entries
               </span>
             </div>
@@ -803,15 +803,15 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
                       <p className="text-[11.5px] font-semibold text-ink">
                         {entry.name || entry.email}
                       </p>
-                      <span className="text-[9px] text-muted">
+                      <span className="text-[11px] text-muted">
                         {formatDate(entry.created_at)}
                       </span>
                     </div>
-                    <p className="text-[10px] text-muted">
+                    <p className="text-[11px] text-muted">
                       {entry.email} · via {entry.source}
                     </p>
                     {entry.note && (
-                      <p className="mt-1 max-w-2xl whitespace-pre-wrap text-[10px] leading-4 text-muted">
+                      <p className="mt-1 max-w-2xl whitespace-pre-wrap text-[11px] leading-4 text-muted">
                         {entry.note}
                       </p>
                     )}
@@ -831,7 +831,7 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
                 <h2 className="font-display text-[18px] font-extrabold tracking-[-0.01em] text-ink">
                   Acquisition funnel · 30 days
                 </h2>
-                <p className="mt-0.5 text-[9.5px] text-muted">
+                <p className="mt-0.5 text-[11px] text-muted">
                   Product analytics events recorded by the public pages and
                   signup flow.
                 </p>
@@ -839,7 +839,7 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
               <button
                 type="button"
                 onClick={() => void funnelQuery.refetch()}
-                className="btn min-h-8 text-[10px]"
+                className="btn min-h-8 text-[11px]"
               >
                 Refresh
               </button>
@@ -856,7 +856,7 @@ export function AdminRevenueView({ onBack }: { onBack: () => void }) {
                 {funnelRows.map((row) => (
                   <li key={row.name}>
                     <div className="flex items-baseline justify-between gap-3">
-                      <span className="text-[10.5px] font-medium text-ink">
+                      <span className="text-[12px] font-medium text-ink">
                         {row.name.replace(/_/g, " ")}
                       </span>
                       <span className="stat-value text-[14px] tabular-nums text-ink">

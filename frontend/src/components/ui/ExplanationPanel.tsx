@@ -10,6 +10,14 @@ interface ExplanationPanelProps {
   awayTeam: string;
 }
 
+const COLLAPSED_COUNT = 6;
+
+function formatValue(value: number | null): string | null {
+  if (value == null || !Number.isFinite(value)) return null;
+  if (Number.isInteger(value)) return String(value);
+  return value.toFixed(Math.abs(value) >= 10 ? 1 : 2);
+}
+
 /**
  * "Why this prediction" — the features that moved the number, largest first.
  *
@@ -23,20 +31,26 @@ export function ExplanationPanel({
   awayTeam,
 }: ExplanationPanelProps) {
   const [open, setOpen] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const contentId = useId();
 
   if (!contributions || contributions.length === 0) return null;
 
-  const maxAbs = Math.max(...contributions.map((c) => Math.abs(c.impact)), 0.001);
+  const sorted = [...contributions].sort(
+    (a, b) => Math.abs(b.impact) - Math.abs(a.impact)
+  );
+  const maxAbs = Math.max(...sorted.map((c) => Math.abs(c.impact)), 0.001);
+  const visible = showAll ? sorted : sorted.slice(0, COLLAPSED_COUNT);
+  const hiddenCount = sorted.length - visible.length;
 
   return (
-    <div className="mt-4 border-t border-line pt-3.5">
+    <div className="mt-4 border-t border-line pt-2.5">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-controls={contentId}
-        className="group flex w-full items-center justify-between rounded-md text-[11.5px] font-medium text-muted transition-colors hover:text-ink"
+        className="group flex min-h-11 w-full items-center justify-between rounded-md text-[12.5px] font-medium text-muted transition-colors hover:text-ink"
       >
         <span>Why this prediction</span>
         <span
@@ -70,43 +84,66 @@ export function ExplanationPanel({
             transition={{ duration: 0.2 }}
             className="overflow-hidden"
           >
-            <div className="pt-3.5">
-              <div className="mb-2 flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted">
+            <div className="pt-3">
+              <div className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
                 <span>{homeTeam} favored</span>
                 <span>{awayTeam} favored</span>
               </div>
 
               <ul className="flex flex-col gap-2">
-                {contributions.map((c) => {
+                {visible.map((c) => {
                   const pct = (Math.abs(c.impact) / maxAbs) * 50;
                   const favorsHome = c.impact > 0;
+                  const formattedValue = formatValue(c.value);
                   return (
-                    <li key={c.feature} className="flex items-center gap-2.5">
-                      <span
-                        className="w-[44%] shrink-0 truncate text-[11px] text-muted"
-                        title={`${c.label} = ${c.value ?? "—"}`}
-                      >
-                        {c.label}
+                    <li
+                      key={c.feature}
+                      className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2.5"
+                    >
+                      <span className="flex items-baseline justify-between gap-2 text-[12px] text-muted sm:w-[48%] sm:shrink-0 sm:justify-start sm:gap-1">
+                        <span className="min-w-0 truncate">{c.label}</span>
+                        {formattedValue != null && (
+                          <span className="shrink-0 tabular-nums text-ink">
+                            {formattedValue}
+                          </span>
+                        )}
                       </span>
-                      <div className="relative flex h-3.5 flex-1 items-center overflow-hidden rounded-full bg-surface-muted/70">
-                        <div className="absolute inset-y-0 left-1/2 w-px bg-line-strong" />
-                        <div
-                          className={`absolute top-1/2 h-2 -translate-y-1/2 rounded-full ${
-                            favorsHome
-                              ? "left-1/2 bg-emerald-500/80 dark:bg-emerald-400/80"
-                              : "right-1/2 bg-rose-500/80 dark:bg-rose-400/80"
-                          }`}
-                          style={{ width: `${pct}%` }}
-                        />
+                      <div className="flex items-center gap-2.5 sm:flex-1">
+                        <div className="relative flex h-3.5 flex-1 items-center overflow-hidden rounded-full bg-surface-muted/70">
+                          <div className="absolute inset-y-0 left-1/2 w-px bg-line-strong" />
+                          <div
+                            className={`absolute top-1/2 h-2 -translate-y-1/2 rounded-full ${
+                              favorsHome
+                                ? "left-1/2 bg-positive/80"
+                                : "right-1/2 bg-signal/75"
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <span className="w-12 shrink-0 text-right font-display text-[12px] font-semibold tabular-nums text-muted">
+                          {c.impact > 0 ? "+" : ""}
+                          {(c.impact * 100).toFixed(1)}
+                        </span>
                       </div>
-                      <span className="w-12 shrink-0 text-right font-display text-[12px] font-semibold tabular-nums text-muted">
-                        {c.impact > 0 ? "+" : ""}
-                        {(c.impact * 100).toFixed(1)}
-                      </span>
                     </li>
                   );
                 })}
               </ul>
+
+              {sorted.length > COLLAPSED_COUNT && (
+                <button
+                  type="button"
+                  onClick={() => setShowAll((v) => !v)}
+                  className="mt-2.5 inline-flex min-h-9 items-center text-[11.5px] font-semibold text-court hover:underline"
+                >
+                  {showAll
+                    ? "Show top factors only"
+                    : `Show all ${sorted.length} factors`}
+                </button>
+              )}
+              {hiddenCount > 0 && !showAll && (
+                <span className="sr-only">{hiddenCount} more factors</span>
+              )}
 
               <p className="mt-3 text-[11px] leading-relaxed text-muted">
                 Probability points contributed by each feature (tree SHAP). The

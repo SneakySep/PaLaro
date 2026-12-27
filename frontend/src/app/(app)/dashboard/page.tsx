@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePathname, useSearchParams } from "next/navigation";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
@@ -21,21 +22,49 @@ import {
   getTeams,
   getUpcomingPredictions,
 } from "@/lib/api";
+import { addIsoDays, easternTodayIso, easternYear } from "@/lib/slateDate";
 import type { Game } from "@/lib/types";
 import { PredictionCard } from "@/components/PredictionCard";
 import { GameCard } from "@/components/GameCard";
-import { GameDetailDrawer } from "@/components/GameDetailDrawer";
 import { GameFilters, type GameFilterState } from "@/components/GameFilters";
-import { PropsWorkspace } from "@/components/PropsWorkspace";
 import { SlateRail } from "@/components/dashboard/SlateRail";
 import { TeamBadge } from "@/components/ui/TeamBadge";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useAuth } from "@/components/auth/AuthProvider";
 
+const PropsWorkspace = dynamic(
+  () =>
+    import("@/components/PropsWorkspace").then((mod) => mod.PropsWorkspace),
+  {
+    loading: () => (
+      <div
+        role="status"
+        aria-label="Loading player props"
+        aria-busy="true"
+        className="panel h-72 animate-pulse"
+      />
+    ),
+  }
+);
+
+const GameDetailDrawer = dynamic(
+  () =>
+    import("@/components/GameDetailDrawer").then(
+      (mod) => mod.GameDetailDrawer
+    ),
+  { ssr: false }
+);
+
 type Tab = "predictions" | "browse" | "props";
 
 const PAGE_SIZE = 50;
+
+const TABS = [
+  { id: "predictions", label: "Upcoming", short: "Upcoming" },
+  { id: "browse", label: "Browse games", short: "Browse" },
+  { id: "props", label: "Player props", short: "Props" },
+] as const;
 
 const EMPTY_FILTERS: GameFilterState = {
   status: "",
@@ -65,17 +94,10 @@ function parseIsoDate(iso: string): Date {
   return new Date(year, month - 1, day, 12);
 }
 
-function localIsoDate(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
 function formatDayLabel(iso: string): { primary: string; secondary: string } {
   const d = parseIsoDate(iso);
-  const isToday = iso === localIsoDate(new Date());
-  const sameYear = d.getFullYear() === new Date().getFullYear();
+  const isToday = iso === easternTodayIso();
+  const sameYear = d.getFullYear() === easternYear();
 
   if (isToday) {
     return {
@@ -106,7 +128,7 @@ function DateHeading({ iso, count }: { iso: string; count: number }) {
     <div className="flex items-center gap-2.5 border-b border-line pb-2">
       <span
         className={`h-2 w-2 rounded-[2px] ${
-          isToday ? "bg-signal" : "bg-line-strong"
+          isToday ? "bg-court" : "bg-line-strong"
         }`}
         aria-hidden="true"
       />
@@ -124,12 +146,12 @@ function DateHeading({ iso, count }: { iso: string; count: number }) {
 function SlateStat({
   label,
   value,
-  title,
+  detail,
   highlight = false,
 }: {
   label: string;
   value: string;
-  title?: string;
+  detail?: string;
   highlight?: boolean;
 }) {
   return (
@@ -137,10 +159,9 @@ function SlateStat({
       className={`px-4 py-4 ${
         highlight ? "bg-league text-league-ink" : "bg-surface"
       }`}
-      title={title}
     >
       <p
-        className={`whitespace-nowrap text-[9.5px] font-bold uppercase tracking-[0.14em] ${
+        className={`whitespace-nowrap text-[11px] font-bold uppercase tracking-[0.12em] ${
           highlight ? "text-league-muted" : "text-muted"
         }`}
       >
@@ -153,6 +174,15 @@ function SlateStat({
       >
         {value}
       </p>
+      {detail && (
+        <p
+          className={`mt-1.5 text-[11px] leading-4 ${
+            highlight ? "text-league-muted" : "text-muted"
+          }`}
+        >
+          {detail}
+        </p>
+      )}
     </div>
   );
 }
@@ -269,8 +299,15 @@ function HomeContent() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [selectedGame, setSelectedGame] = useState<Game | null>(null);
+  const [drawerReady, setDrawerReady] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const searchKey = searchParams.toString();
+
+  const openGame = useCallback((game: Game) => {
+    setDrawerReady(true);
+    setSelectedGame(game);
+  }, []);
 
   // URL params are client state (tab, filters, prop slate, parlay slip). Keep
   // the latest serialized params in a ref so two updates in the same tick
@@ -423,11 +460,15 @@ function HomeContent() {
     return [...map.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
   }, [predictions]);
 
-  const now = new Date();
-  const todayIso = localIsoDate(now);
-  const horizonIso = localIsoDate(
-    new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7)
-  );
+  const todayIso = easternTodayIso();
+  const featuredGameId = useMemo(() => {
+    if (!predictions || predictions.length === 0) return null;
+    return (
+      predictions.find((p) => p.game_date === todayIso)?.game_id ??
+      predictions[0].game_id
+    );
+  }, [predictions, todayIso]);
+  const horizonIso = addIsoDays(todayIso, 7);
   const propDates = propDatesQuery.data?.dates;
   const propUpcomingCount =
     propDates != null
@@ -466,7 +507,7 @@ function HomeContent() {
 
   const pageTitle =
     tab === "predictions"
-      ? "Tonight's slate"
+      ? "The next 7 days"
       : tab === "props"
         ? "Player props"
         : "Game archive";
@@ -492,7 +533,7 @@ function HomeContent() {
       </div>
 
       <div className="relative mx-auto w-full max-w-[1440px] px-4 pb-20 pt-5 sm:px-8 sm:pt-6">
-        <SlateRail onSelect={setSelectedGame} />
+        <SlateRail onSelect={openGame} />
 
         <motion.main
           initial={{ opacity: 0, y: 8 }}
@@ -516,20 +557,26 @@ function HomeContent() {
               highlight
               label="Next 7 days"
               value={upcomingCount != null ? String(upcomingCount) : "—"}
+              detail="Slate dates: US Eastern"
             />
             <SlateStat
               label="Today"
               value={todayCount != null ? String(todayCount) : "—"}
+              detail="US Eastern date"
             />
             <SlateStat
-              label={hasFilters ? "Matching" : "Games"}
+              label={tab === "browse" && hasFilters ? "Matching" : "Games"}
               value={totalGames != null ? totalGames.toLocaleString() : "—"}
-              title="Games in the archive."
+              detail={
+                tab === "browse" && hasFilters
+                  ? "match filters"
+                  : "in the archive"
+              }
             />
             <SlateStat
               label="Accuracy"
               value={accuracyLabel}
-              title="Model accuracy on a chronological hold-out split at training time. Not a guarantee for any single game."
+              detail="chronological holdout · not a guarantee"
             />
           </div>
 
@@ -539,58 +586,72 @@ function HomeContent() {
               aria-label="Dashboard view"
               className="no-scrollbar flex gap-1 overflow-x-auto"
             >
-              {(
-                [
-                  {
-                    id: "predictions",
-                    label: "Upcoming",
-                    short: "Upcoming",
-                    count: upcomingCount,
-                  },
-                  {
-                    id: "browse",
-                    label: "Browse games",
-                    short: "Browse",
-                    count: totalGames ?? null,
-                  },
-                  {
-                    id: "props",
-                    label: "Player props",
-                    short: "Props",
-                    count: null,
-                  },
-                ] as const
-              ).map((t) => {
+              {TABS.map((t, index) => {
                 const selected = tab === t.id;
+                const count =
+                  t.id === "predictions"
+                    ? upcomingCount
+                    : t.id === "browse"
+                      ? (totalGames ?? null)
+                      : null;
+                const onKeyDown = (
+                  event: React.KeyboardEvent<HTMLButtonElement>
+                ) => {
+                  let nextIndex = index;
+                  if (event.key === "ArrowRight") {
+                    nextIndex = (index + 1) % TABS.length;
+                  } else if (event.key === "ArrowLeft") {
+                    nextIndex = (index - 1 + TABS.length) % TABS.length;
+                  } else if (event.key === "Home") {
+                    nextIndex = 0;
+                  } else if (event.key === "End") {
+                    nextIndex = TABS.length - 1;
+                  } else {
+                    return;
+                  }
+                  event.preventDefault();
+                  setTab(TABS[nextIndex].id);
+                  tabRefs.current[nextIndex]?.focus();
+                };
                 return (
                   <button
                     key={t.id}
+                    ref={(element) => {
+                      tabRefs.current[index] = element;
+                    }}
                     id={`${t.id}-tab`}
                     type="button"
                     role="tab"
+                    aria-label={
+                      count != null
+                        ? `${t.label}, ${count.toLocaleString()}`
+                        : t.label
+                    }
                     aria-selected={selected}
                     aria-controls={`${t.id}-panel`}
+                    tabIndex={selected ? 0 : -1}
                     onClick={() => setTab(t.id)}
+                    onKeyDown={onKeyDown}
                     className={`relative flex min-h-11 shrink-0 items-center gap-2 px-3 text-[12.5px] font-semibold transition-colors sm:px-3.5 ${
                       selected ? "text-ink" : "text-muted hover:text-ink"
                     }`}
                   >
                     <span className="sm:hidden">{t.short}</span>
                     <span className="hidden sm:inline">{t.label}</span>
-                    {t.count != null && (
+                    {count != null && (
                       <span
-                        className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
+                        className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${
                           selected
                             ? "bg-court-soft text-court"
                             : "bg-surface-muted text-muted"
                         }`}
                       >
-                        {t.count.toLocaleString()}
+                        {count.toLocaleString()}
                       </span>
                     )}
                     {selected && (
                       <span
-                        className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-signal"
+                        className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-court"
                         aria-hidden="true"
                       />
                     )}
@@ -651,20 +712,38 @@ function HomeContent() {
                     />
                   )}
 
-                {predictionsByDate.map(([date, preds]) => (
-                  <div key={date} className="flex flex-col gap-3">
-                    <DateHeading iso={date} count={preds.length} />
-                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                      {preds.map((p) => (
+                {predictionsByDate.map(([date, preds]) => {
+                  const featured = preds.find(
+                    (p) => p.game_id === featuredGameId
+                  );
+                  const rest = preds.filter(
+                    (p) => p.game_id !== featuredGameId
+                  );
+                  return (
+                    <div key={date} className="flex flex-col gap-3">
+                      <DateHeading iso={date} count={preds.length} />
+                      {featured && (
                         <PredictionCard
-                          key={p.game_id}
-                          prediction={p}
+                          key={featured.game_id}
+                          prediction={featured}
                           trainedThrough={metricsQuery.data?.trained_through}
+                          featured
                         />
-                      ))}
+                      )}
+                      {rest.length > 0 && (
+                        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                          {rest.map((p) => (
+                            <PredictionCard
+                              key={p.game_id}
+                              prediction={p}
+                              trainedThrough={metricsQuery.data?.trained_through}
+                            />
+                          ))}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </section>
             )}
 
@@ -707,7 +786,7 @@ function HomeContent() {
                         </svg>
                         Filters
                         {activeFilterCount > 0 && (
-                          <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-court px-1 text-[10px] font-bold text-white dark:text-[#06101f]">
+                          <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-court px-1 text-[11px] font-bold text-white dark:text-[#06101f]">
                             {activeFilterCount}
                           </span>
                         )}
@@ -797,9 +876,8 @@ function HomeContent() {
                         <button
                           key={g.game_id}
                           type="button"
-                          onClick={() => setSelectedGame(g)}
+                          onClick={() => openGame(g)}
                           aria-haspopup="dialog"
-                          aria-expanded={selectedGame?.game_id === g.game_id}
                           className="block w-full cursor-pointer rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-court focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
                         >
                           <GameCard game={g} />
@@ -934,7 +1012,7 @@ function HomeContent() {
                     </Link>
                   ))}
                 </div>
-                <p className="mt-4 text-[11px] text-muted/80">
+                <p className="mt-4 text-[11px] text-muted">
                   Team logos are property of their respective NBA teams.
                 </p>
               </footer>
@@ -942,10 +1020,12 @@ function HomeContent() {
         </motion.main>
       </div>
 
-      <GameDetailDrawer
-        game={selectedGame}
-        onClose={() => setSelectedGame(null)}
-      />
+      {drawerReady && (
+        <GameDetailDrawer
+          game={selectedGame}
+          onClose={() => setSelectedGame(null)}
+        />
+      )}
     </div>
   );
 }

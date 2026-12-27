@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { FormEvent, useState } from "react";
 import Link from "next/link";
@@ -46,7 +46,7 @@ function FeatureRow({
     <div className="flex items-baseline justify-between gap-3 border-b border-line py-2 last:border-0">
       <span className="text-[11.5px] text-ink">{label}</span>
       <span
-        className={`shrink-0 text-right text-[10.5px] font-medium ${
+        className={`shrink-0 text-right text-[12px] font-medium ${
           included ? "text-ink" : "text-muted"
         }`}
       >
@@ -298,7 +298,7 @@ export function AccountView({
                     detail={String(features.max_sessions)}
                   />
                 </div>
-                <p className="mt-3 text-[10px] leading-4 text-muted">
+                <p className="mt-3 text-[11px] leading-4 text-muted">
                   Plan changes take effect after payment is confirmed. Upgrades
                   apply immediately; unused time is not prorated.
                 </p>
@@ -317,7 +317,7 @@ export function AccountView({
                 <div className="mt-4">
                   <Link
                     href="/pricing"
-                    className="btn btn-primary min-h-9 text-[10.5px]"
+                    className="btn btn-primary min-h-9 text-[12px]"
                   >
                     Compare plans
                   </Link>
@@ -331,7 +331,7 @@ export function AccountView({
               <h2 className="font-display text-[19px] font-extrabold tracking-[-0.01em] text-ink">
                 Change password
               </h2>
-              <p className="mt-1 text-[10.5px] leading-5 text-muted">
+              <p className="mt-1 text-[12px] leading-5 text-muted">
                 Changing your password signs out every other session.
               </p>
 
@@ -357,7 +357,7 @@ export function AccountView({
                 className="mt-3.5 flex flex-col gap-3"
               >
                 <label className="flex flex-col gap-1">
-                  <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                     Current password
                   </span>
                   <input
@@ -372,7 +372,7 @@ export function AccountView({
                   />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                     New password
                   </span>
                   <input
@@ -386,7 +386,7 @@ export function AccountView({
                   />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                     Confirm new password
                   </span>
                   <input
@@ -417,13 +417,13 @@ export function AccountView({
                   <h2 className="font-display text-[19px] font-extrabold tracking-[-0.01em] text-ink">
                     Two-factor authentication
                   </h2>
-                  <p className="mt-1 text-[10.5px] leading-5 text-muted">
+                  <p className="mt-1 text-[12px] leading-5 text-muted">
                     Require a six-digit code from an authenticator app at
                     sign-in.
                   </p>
                 </div>
                 <span
-                  className={`shrink-0 rounded-full border px-2 py-0.5 text-[8.5px] font-bold uppercase tracking-[0.1em] ${
+                  className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.1em] ${
                     user.two_factor_enabled
                       ? "border-positive/25 bg-positive-soft text-positive"
                       : "border-line bg-surface-muted text-muted"
@@ -452,7 +452,7 @@ export function AccountView({
 
               {user.two_factor_enabled ? (
                 user.two_factor_required ? (
-                  <p className="mt-3 rounded-lg border border-gold/30 bg-gold-soft px-2.5 py-2 text-[10px] leading-4 text-gold">
+                  <p className="mt-3 rounded-lg border border-gold/30 bg-gold-soft px-2.5 py-2 text-[11px] leading-4 text-gold">
                     Required for administrator accounts. It cannot be turned
                     off while this policy is active.
                   </p>
@@ -466,7 +466,7 @@ export function AccountView({
                     }}
                     className="mt-3 flex flex-col gap-2.5"
                   >
-                    <p className="text-[10px] leading-4 text-muted">
+                    <p className="text-[11px] leading-4 text-muted">
                       To turn it off, confirm your password and a current code.
                     </p>
                     <input
@@ -511,7 +511,7 @@ export function AccountView({
                 )
               ) : twoFactorSetup ? (
                 <div className="mt-3 rounded-lg border border-line bg-surface-muted/25 p-3">
-                  <p className="text-[10.5px] leading-5 text-ink">
+                  <p className="text-[12px] leading-5 text-ink">
                     1. Scan the code with your authenticator app, or add the
                     secret manually.
                   </p>
@@ -526,7 +526,7 @@ export function AccountView({
                       />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-[10px] leading-4 text-muted">
+                      <p className="text-[11px] leading-4 text-muted">
                         Can&apos;t scan? Copy the secret and paste it into your
                         app.
                       </p>
@@ -546,20 +546,20 @@ export function AccountView({
                                 )
                               );
                           }}
-                          className="btn min-h-11 px-3 text-[10px] lg:min-h-7"
+                          className="btn min-h-11 px-3 text-[11px] lg:min-h-7"
                         >
                           {secretCopied ? "Copied" : "Copy secret"}
                         </button>
                       </div>
                       <a
                         href={twoFactorSetup.otpauth_uri}
-                        className="text-link mt-2 block break-all text-[10px] leading-4"
+                        className="text-link mt-2 block break-all text-[11px] leading-4"
                       >
                         Open in your authenticator app
                       </a>
                     </div>
                   </div>
-                  <p className="mt-3 text-[10.5px] leading-5 text-ink">
+                  <p className="mt-3 text-[12px] leading-5 text-ink">
                     2. Enter the current six-digit code to finish.
                   </p>
                   <input
@@ -606,7 +606,7 @@ export function AccountView({
               ) : (
                 <div className="mt-3">
                   {user.two_factor_required && (
-                    <p className="mb-2 rounded-lg border border-gold/30 bg-gold-soft px-2.5 py-2 text-[10px] leading-4 text-gold">
+                    <p className="mb-2 rounded-lg border border-gold/30 bg-gold-soft px-2.5 py-2 text-[11px] leading-4 text-gold">
                       Your admin workspace stays locked until two-factor is
                       enabled.
                     </p>
@@ -631,7 +631,7 @@ export function AccountView({
                       <p className="text-[11px] font-semibold text-ink">
                         Recovery codes
                       </p>
-                      <p className="mt-0.5 text-[9.5px] leading-4 text-muted">
+                      <p className="mt-0.5 text-[11px] leading-4 text-muted">
                         Single-use codes for when you lose your authenticator.
                       </p>
                     </div>
@@ -642,7 +642,7 @@ export function AccountView({
                         recoveryMutation.mutate();
                       }}
                       disabled={recoveryMutation.isPending}
-                      className="btn min-h-9 text-[10.5px]"
+                      className="btn min-h-9 text-[12px]"
                     >
                       {recoveryMutation.isPending
                         ? "Generating…"
@@ -653,14 +653,14 @@ export function AccountView({
                   </div>
 
                   {recoveryError && (
-                    <p role="alert" className="mt-2 text-[10px] text-signal">
+                    <p role="alert" className="mt-2 text-[11px] text-signal">
                       {recoveryError}
                     </p>
                   )}
 
                   {recoveryCodes && (
                     <div className="mt-2 rounded-lg border border-line bg-surface-muted/25 p-3">
-                      <p className="text-[9.5px] leading-4 text-muted">
+                      <p className="text-[11px] leading-4 text-muted">
                         Save these somewhere safe. Each code works once and the
                         list is shown only this time.
                       </p>
@@ -686,7 +686,7 @@ export function AccountView({
                               )
                             );
                         }}
-                        className="btn mt-2 min-h-9 w-full text-[10.5px]"
+                        className="btn mt-2 min-h-9 w-full text-[12px]"
                       >
                         {recoveryCopied ? "Copied" : "Copy all codes"}
                       </button>
@@ -701,7 +701,7 @@ export function AccountView({
                 <h2 className="font-display text-[19px] font-extrabold tracking-[-0.01em] text-ink">
                   Active sessions
                 </h2>
-                <span className="text-[9.5px] font-semibold uppercase tracking-[0.1em] text-muted">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted">
                   Limit {features.max_sessions}
                 </span>
               </div>
@@ -730,10 +730,10 @@ export function AccountView({
                         <p className="truncate text-[11px] font-medium text-ink">
                           {session.current ? "This device" : "Another device"}
                         </p>
-                        <p className="mt-0.5 truncate text-[9.5px] text-muted">
+                        <p className="mt-0.5 truncate text-[11px] text-muted">
                           {session.user_agent || "Unknown browser"}
                         </p>
-                        <p className="text-[9.5px] text-muted">
+                        <p className="text-[11px] text-muted">
                           Last seen {formatDate(session.last_seen_at)}
                         </p>
                       </div>
@@ -741,7 +741,7 @@ export function AccountView({
                         type="button"
                         onClick={() => revokeMutation.mutate(session.id)}
                         disabled={revokeMutation.isPending}
-                        className="shrink-0 text-[10px] font-medium text-signal underline-offset-3 hover:underline disabled:opacity-50"
+                        className="shrink-0 text-[11px] font-medium text-signal underline-offset-3 hover:underline disabled:opacity-50"
                       >
                         {session.current ? "Sign out" : "Revoke"}
                       </button>

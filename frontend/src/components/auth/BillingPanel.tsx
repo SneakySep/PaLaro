@@ -79,7 +79,7 @@ function StatusBadge({ status }: { status: string }) {
   const warning = status === "past_due" || status === "incomplete";
   return (
     <span
-      className={`rounded-full border px-2 py-0.5 text-[8.5px] font-bold uppercase tracking-[0.1em] ${
+      className={`rounded-full border px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.1em] ${
         positive
           ? "border-positive/25 bg-positive-soft text-positive"
           : warning
@@ -211,7 +211,7 @@ export function BillingPanel({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
         <div>
           <div className="flex items-center gap-2">
-            <p className="text-[9.5px] font-bold uppercase tracking-[0.16em] text-muted">
+            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted">
               {hasPlan ? "Current plan" : "Subscription"}
             </p>
             <PlanBadge planKey={user.plan.key} name={user.plan.name} />
@@ -228,7 +228,7 @@ export function BillingPanel({
                 ? formatMoney(startingPrice, "PHP")
                 : "—"}
           </p>
-          <p className="mt-1 text-[9.5px] text-muted">
+          <p className="mt-1 text-[11px] text-muted">
             {hasPlan ? `per ${accessDays} days` : `from · ${accessDays} days`}
           </p>
         </div>
@@ -247,7 +247,7 @@ export function BillingPanel({
             ],
           ].map(([label, value]) => (
             <div key={label} className="bg-surface px-4 py-3">
-              <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                 {label}
               </p>
               <p className="mt-1.5 text-[12px] font-semibold text-ink">{value}</p>
@@ -255,7 +255,7 @@ export function BillingPanel({
           ))}
         </div>
       ) : (
-        <p className="border-b border-line px-5 py-3 text-[10.5px] leading-5 text-muted">
+        <p className="border-b border-line px-5 py-3 text-[12px] leading-5 text-muted">
           No active access window yet. Choose a plan below to unlock the board.
         </p>
       )}
@@ -265,7 +265,7 @@ export function BillingPanel({
           {checkoutResult === "success" && (
             <div
               role="status"
-              className="rounded-lg border border-positive/25 bg-positive-soft px-3 py-2.5 text-[10.5px] leading-4 text-positive"
+              className="rounded-lg border border-positive/25 bg-positive-soft px-3 py-2.5 text-[12px] leading-4 text-positive"
             >
               Payment received. Access updates as soon as the provider confirms
               it.{" "}
@@ -282,7 +282,7 @@ export function BillingPanel({
             </div>
           )}
           {checkoutResult === "cancelled" && (
-            <div className="rounded-lg border border-line bg-surface-muted/40 px-3 py-2.5 text-[10.5px] leading-4 text-muted">
+            <div className="rounded-lg border border-line bg-surface-muted/40 px-3 py-2.5 text-[12px] leading-4 text-muted">
               Checkout was cancelled. Nothing was charged.
             </div>
           )}
@@ -314,11 +314,11 @@ export function BillingPanel({
               </h3>
               <StatusBadge status={subscription.status} />
             </div>
-            <span className="text-[9.5px] font-semibold uppercase tracking-[0.1em] text-muted">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted">
               {subscription.provider}
             </span>
           </div>
-          <p className="mt-1.5 text-[10.5px] leading-4 text-muted">
+          <p className="mt-1.5 text-[12px] leading-4 text-muted">
             {subscription.cancel_at_period_end
               ? `Ends ${formatDate(
                   subscription.current_period_end
@@ -336,7 +336,7 @@ export function BillingPanel({
                 portalMutation.mutate();
               }}
               disabled={portalMutation.isPending}
-              className="btn min-h-9 text-[10.5px]"
+              className="btn min-h-9 text-[12px]"
             >
               {portalMutation.isPending ? "Opening…" : "Manage payment method"}
             </button>
@@ -349,7 +349,7 @@ export function BillingPanel({
                   resumeMutation.mutate();
                 }}
                 disabled={resumeMutation.isPending}
-                className="btn btn-primary min-h-9 text-[10.5px]"
+                className="btn btn-primary min-h-9 text-[12px]"
               >
                 {resumeMutation.isPending ? "Resuming…" : "Resume renewal"}
               </button>
@@ -359,14 +359,14 @@ export function BillingPanel({
                   type="button"
                   onClick={() => cancelMutation.mutate()}
                   disabled={cancelMutation.isPending}
-                  className="btn min-h-9 border-signal/25 text-[10.5px] text-signal"
+                  className="btn min-h-9 border-signal/25 text-[12px] text-signal"
                 >
                   {cancelMutation.isPending ? "Cancelling…" : "Yes, cancel renewal"}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmingCancel(false)}
-                  className="btn btn-ghost min-h-9 text-[10.5px]"
+                  className="btn btn-ghost min-h-9 text-[12px]"
                 >
                   Keep it
                 </button>
@@ -375,7 +375,7 @@ export function BillingPanel({
               <button
                 type="button"
                 onClick={() => setConfirmingCancel(true)}
-                className="btn min-h-9 text-[10.5px]"
+                className="btn min-h-9 text-[12px]"
               >
                 Cancel renewal
               </button>
@@ -389,13 +389,13 @@ export function BillingPanel({
           <h3 className="font-display text-[16px] font-extrabold tracking-[-0.01em] text-ink">
             {hasPlan ? "Renew or upgrade" : "Choose a plan"}
           </h3>
-          <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-muted">
+          <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
             {isRenewing ? `Auto-renew · ${accessDays} days` : `One-time · ${accessDays} days`}
           </span>
         </div>
 
         {!billing?.enabled ? (
-          <p className="mt-2 text-[10.5px] leading-5 text-muted">
+          <p className="mt-2 text-[12px] leading-5 text-muted">
             Online billing is not enabled on this deployment. Contact support to
             renew or change your plan.
           </p>
@@ -403,7 +403,7 @@ export function BillingPanel({
           <>
             {methods.length > 1 && (
               <div className="mt-3">
-                <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                   Payment method
                 </p>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -413,7 +413,7 @@ export function BillingPanel({
                       type="button"
                       onClick={() => setMethod(option)}
                       aria-pressed={activeMethod === option}
-                      className={`rounded-md border px-2.5 py-1.5 text-[10px] font-semibold transition-colors ${
+                      className={`rounded-md border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
                         activeMethod === option
                           ? "border-court bg-court text-white dark:text-[#06101f]"
                           : "border-line bg-surface text-muted hover:text-ink"
@@ -423,7 +423,7 @@ export function BillingPanel({
                     </button>
                   ))}
                 </div>
-                <p className="mt-1.5 text-[9px] leading-4 text-muted">
+                <p className="mt-1.5 text-[11px] leading-4 text-muted">
                   {isRenewing
                     ? "Card payments renew automatically. You can cancel anytime."
                     : "E-wallet and QR Ph payments buy a one-time 30-day pass."}
@@ -444,7 +444,7 @@ export function BillingPanel({
                       <div className="flex flex-wrap items-center gap-2">
                         <PlanBadge planKey={plan.key} name={plan.name} />
                         {current && (
-                          <span className="rounded-full border border-line bg-surface-muted px-1.5 py-0.5 text-[8.5px] font-bold uppercase tracking-[0.08em] text-muted">
+                          <span className="rounded-full border border-line bg-surface-muted px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-[0.08em] text-muted">
                             Current
                           </span>
                         )}
@@ -452,7 +452,7 @@ export function BillingPanel({
                           {formatMoney(plan.price_cents, plan.currency)}
                         </span>
                       </div>
-                      <p className="mt-1 text-[9.5px] leading-4 text-muted">
+                      <p className="mt-1 text-[11px] leading-4 text-muted">
                         {planHighlights(plan).join(" · ")}
                       </p>
                     </div>
@@ -464,7 +464,7 @@ export function BillingPanel({
                         checkoutMutation.mutate(plan.key);
                       }}
                       disabled={checkoutMutation.isPending || lower}
-                      className={`btn min-h-9 shrink-0 text-[10.5px] ${
+                      className={`btn min-h-9 shrink-0 text-[12px] ${
                         current ? "btn-primary" : ""
                       }`}
                       title={lower ? "Downgrades are handled by support so unused time is not lost." : undefined}
@@ -483,7 +483,7 @@ export function BillingPanel({
               })}
             </ul>
 
-            <p className="mt-2 text-[9px] leading-4 text-muted">
+            <p className="mt-2 text-[11px] leading-4 text-muted">
               Access starts or extends only after the provider confirms payment.
               Upgrades take effect immediately; unused time is not prorated.
             </p>
@@ -497,14 +497,14 @@ export function BillingPanel({
             Billing history
           </h3>
           {historyQuery.isFetching && (
-            <span className="text-[9px] text-muted">Refreshing…</span>
+            <span className="text-[11px] text-muted">Refreshing…</span>
           )}
         </div>
 
         {historyQuery.isLoading ? (
           <div className="mt-2 skeleton h-20 w-full rounded-lg" />
         ) : sortedHistory.length === 0 ? (
-          <p className="mt-2 text-[10.5px] leading-5 text-muted">
+          <p className="mt-2 text-[12px] leading-5 text-muted">
             No invoices yet. Your receipts appear here after the first payment.
           </p>
         ) : (
@@ -515,16 +515,16 @@ export function BillingPanel({
                 className="flex items-center justify-between gap-3 py-2"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-[10.5px] font-medium text-ink">
+                  <p className="truncate text-[12px] font-medium text-ink">
                     {invoice.number ?? `Invoice ${invoice.id}`}
                   </p>
-                  <p className="text-[9px] text-muted">
+                  <p className="text-[11px] text-muted">
                     {formatDate(invoice.paid_at ?? invoice.created_at)} ·{" "}
                     {invoice.status.replace(/_/g, " ")}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <span className="text-[10.5px] font-semibold tabular-nums text-ink">
+                  <span className="text-[12px] font-semibold tabular-nums text-ink">
                     {formatMoney(invoice.total_cents, invoice.currency)}
                   </span>
                   {invoice.hosted_url && (
@@ -532,7 +532,7 @@ export function BillingPanel({
                       href={invoice.hosted_url}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-[9.5px] font-medium text-link"
+                      className="text-[11px] font-medium text-link"
                     >
                       View
                     </a>

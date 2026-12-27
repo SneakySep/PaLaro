@@ -80,7 +80,7 @@ export function GameFilters({
     <div className="panel p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
         <div>
-          <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-muted">
+          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted">
             Refine
           </p>
           <h2 className="font-display mt-0.5 text-[18px] font-extrabold tracking-[-0.01em] text-ink">
@@ -93,14 +93,14 @@ export function GameFilters({
             <button
               type="button"
               onClick={clearAll}
-              className="text-[10.5px] font-semibold text-court underline-offset-3 transition-colors hover:underline"
+              className="text-[12px] font-semibold text-court underline-offset-3 transition-colors hover:underline"
             >
               Clear all
             </button>
           )}
           <span
             aria-live="polite"
-            className="inline-flex items-baseline gap-1.5 text-[10.5px] text-muted"
+            className="inline-flex items-baseline gap-1.5 text-[12px] text-muted"
           >
             {isFetching ? (
               "Updating…"
@@ -120,7 +120,7 @@ export function GameFilters({
         <div className="flex flex-col gap-1.5 xl:w-full">
           <span
             id="status-filter-label"
-            className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted"
+            className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted"
           >
             Status
           </span>
@@ -137,7 +137,7 @@ export function GameFilters({
                   type="button"
                   onClick={() => set({ status: opt.value })}
                   aria-pressed={active}
-                  className={`min-h-9 rounded-md px-3 text-[11px] font-semibold transition-colors xl:flex-1 ${
+                  className={`tap min-h-9 rounded-md px-3 text-[11.5px] font-semibold transition-colors xl:flex-1 ${
                     active
                       ? "bg-ink text-canvas shadow-[0_1px_2px_rgb(0_0_0/0.12)]"
                       : "text-muted hover:text-ink"
@@ -153,7 +153,7 @@ export function GameFilters({
         <div className="flex flex-col gap-1.5 xl:w-full">
           <label
             htmlFor="season-select"
-            className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted"
+            className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted"
           >
             Season
           </label>
@@ -173,7 +173,7 @@ export function GameFilters({
         </div>
 
         <div className="flex w-full min-w-0 flex-col gap-1.5 sm:w-auto lg:ml-auto xl:ml-0 xl:w-full">
-          <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted">
+          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
             Date range
           </span>
           <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center xl:flex-col xl:items-stretch">
@@ -207,7 +207,7 @@ export function GameFilters({
                 <button
                   type="button"
                   onClick={() => set({ dateFrom: "", dateTo: "" })}
-                  className="btn min-h-9 shrink-0 px-2 text-muted"
+                  className="btn tap-square h-9 w-9 shrink-0 px-0 text-muted"
                   aria-label="Clear date range"
                 >
                   <svg
@@ -233,7 +233,7 @@ export function GameFilters({
         <div className="flex items-baseline justify-between gap-2">
           <span
             id="team-filter-label"
-            className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted"
+            className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted"
           >
             Team
           </span>
@@ -270,7 +270,7 @@ export function GameFilters({
               type="button"
               onClick={() => setTeamQuery("")}
               aria-label="Clear team search"
-              className="absolute right-1.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-[7px] text-muted transition-colors hover:bg-surface-muted hover:text-ink"
+              className="tap-square absolute right-1 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-[7px] text-muted transition-colors hover:bg-surface-muted hover:text-ink"
             >
               <svg
                 width="12"
@@ -297,7 +297,7 @@ export function GameFilters({
             type="button"
             onClick={() => set({ team: "" })}
             aria-pressed={value.team === ""}
-            className={`min-h-9 shrink-0 rounded-md border px-3 text-[11px] font-semibold transition-colors xl:col-span-2 xl:justify-center ${
+            className={`tap min-h-9 shrink-0 rounded-md border px-3 text-[11.5px] font-semibold transition-colors xl:col-span-2 xl:justify-center ${
               value.team === ""
                 ? "border-transparent bg-court text-white dark:text-[#06101f]"
                 : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink"
@@ -315,7 +315,7 @@ export function GameFilters({
                 aria-pressed={active}
                 aria-label={t.name}
                 title={t.name}
-                className={`flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border px-2 text-[11px] font-semibold transition-colors ${
+                className={`tap flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-semibold transition-colors ${
                   active
                     ? "border-transparent bg-court text-white dark:text-[#06101f]"
                     : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink"

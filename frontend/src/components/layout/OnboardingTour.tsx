@@ -27,10 +27,10 @@ const STEPS: Step[] = [
           ["Parlay", "Joint outcome"],
         ].map(([label, value]) => (
           <div key={label} className="bg-surface px-3 py-3">
-            <p className="text-[8.5px] font-bold uppercase tracking-[0.14em] text-muted">
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
               {label}
             </p>
-            <p className="font-display mt-1 text-[12px] font-bold leading-tight text-ink">
+            <p className="mt-1 text-[13px] font-semibold leading-tight text-ink">
               {value}
             </p>
           </div>
@@ -48,7 +48,7 @@ const STEPS: Step[] = [
           <span className="stat-value text-[30px] text-ink">
             68<span className="ml-0.5 font-sans text-[14px] text-muted">%</span>
           </span>
-          <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-muted">
+          <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
             BOS favored
           </span>
           <span className="stat-value text-[30px] text-ink">
@@ -59,7 +59,7 @@ const STEPS: Step[] = [
           <span className="w-[68%] rounded-l-[3px] bg-[#007A33]" />
           <span className="flex-1 rounded-r-[3px] bg-[#1D428A]" />
         </div>
-        <p className="mt-3 text-[10px] leading-4 text-muted">
+        <p className="mt-3 text-[11px] leading-4 text-muted">
           Team colors only carry data. The chrome stays neutral so the number is
           the story.
         </p>
@@ -68,29 +68,38 @@ const STEPS: Step[] = [
   },
   {
     eyebrow: "Step 3 · Make it yours",
-    title: "Find it in two keystrokes.",
-    body: "Use the top navigation for Games, Props, Rankings, Teams, and the Archive. Press ⌘K or Ctrl K to jump straight to any franchise. Your plan, access window, and sessions live under Account.",
+    title: "Find your way around.",
+    body: "Games, Props, Archive, Teams, and Rankings live in the top bar on desktop — and in the bottom dock plus dashboard tabs on a phone. On a keyboard, press ⌘K or Ctrl K to jump straight to any franchise. Your plan, access window, and sessions live under Account.",
     extra: (
-      <div className="flex flex-wrap gap-1.5">
-        {[
-          "Games",
-          "Props",
-          "Rankings",
-          "Teams",
-          "Archive",
-          "⌘K search",
-          "Account",
-        ].map(
-          (label) => (
+      <>
+        <div className="flex flex-wrap gap-1.5">
+          {["Games", "Props", "Archive", "Teams", "Rankings", "Account"].map(
+            (label) => (
+              <span
+                key={label}
+                className="hidden rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12px] font-semibold text-ink sm:inline-flex"
+              >
+                {label}
+              </span>
+            )
+          )}
+          <span className="hidden rounded-md border border-court/30 bg-court-soft px-2.5 py-1.5 text-[12px] font-semibold text-court sm:inline-flex">
+            ⌘K / Ctrl K
+          </span>
+          {["Games", "Props", "Rankings", "Teams", "Account"].map((label) => (
             <span
               key={label}
-              className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-[10.5px] font-semibold text-ink"
+              className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12px] font-semibold text-ink sm:hidden"
             >
               {label}
             </span>
-          )
-        )}
-      </div>
+          ))}
+        </div>
+        <p className="mt-2 text-[11px] leading-4 text-muted sm:hidden">
+          These sit in the bottom dock. Archive is the third tab on the Games
+          board.
+        </p>
+      </>
     ),
   },
 ];
@@ -181,7 +190,7 @@ export function OnboardingTour() {
               />
               <div className="relative flex items-start justify-between gap-4">
                 <div>
-                  <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-signal">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-league-muted">
                     {current.eyebrow}
                   </p>
                   <h2
@@ -194,7 +203,7 @@ export function OnboardingTour() {
                 <button
                   type="button"
                   onClick={finish}
-                  className="shrink-0 rounded-md px-3 py-2.5 text-[10px] font-semibold text-league-muted transition-colors hover:bg-white/10 hover:text-white"
+                  className="tap shrink-0 rounded-md px-3 py-2.5 text-[12px] font-semibold text-league-muted transition-colors hover:bg-white/10 hover:text-white"
                 >
                   Skip
                 </button>
@@ -218,9 +227,9 @@ export function OnboardingTour() {
                       key={s.title}
                       className={`h-1.5 rounded-full transition-all ${
                         index === step
-                          ? "w-5 bg-signal"
+                          ? "w-5 bg-court"
                           : index < step
-                            ? "w-1.5 bg-court"
+                            ? "w-1.5 bg-court/50"
                             : "w-1.5 bg-line-strong"
                       }`}
                     />

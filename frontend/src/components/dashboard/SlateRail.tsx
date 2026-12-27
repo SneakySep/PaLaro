@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { getGames } from "@/lib/api";
+import { addIsoDays, easternTodayIso } from "@/lib/slateDate";
 import type { Game } from "@/lib/types";
 import { teamColor } from "@/lib/teamColors";
 import { TeamBadge } from "@/components/ui/TeamBadge";
@@ -12,21 +13,14 @@ interface SlateRailProps {
   onSelect: (game: Game) => void;
 }
 
-function localIsoDate(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
 function dateLabel(iso: string): string {
-  const today = localIsoDate(new Date());
+  const today = easternTodayIso();
   if (iso === today) return "Today";
-  const date = new Date(`${iso}T12:00:00Z`);
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  if (iso === localIsoDate(tomorrow)) return "Tomorrow";
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  if (iso === addIsoDays(today, 1)) return "Tomorrow";
+  return new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+  });
 }
 
 function TeamLine({
@@ -85,7 +79,7 @@ export function SlateRail({ onSelect }: SlateRailProps) {
 
   const games = useMemo(() => {
     const list = gamesQuery.data?.games ?? [];
-    const today = localIsoDate(new Date());
+    const today = easternTodayIso();
     const upcoming = list
       .filter((game) => game.status === "scheduled" && game.date >= today)
       .sort((a, b) => a.date.localeCompare(b.date));
@@ -101,13 +95,13 @@ export function SlateRail({ onSelect }: SlateRailProps) {
       <div className="mb-2.5 flex items-center justify-between gap-3">
         <p className="eyebrow">Around the league</p>
         <Link
-          href="/?tab=browse"
-          className="inline-flex items-center gap-1 text-[11px] font-medium text-muted transition-colors hover:text-ink"
+          href="/dashboard?tab=browse"
+          className="inline-flex min-h-9 items-center gap-1 text-[11.5px] font-medium text-muted transition-colors hover:text-ink"
         >
-          Full slate
+          Full archive
           <svg
-            width="11"
-            height="11"
+            width="12"
+            height="12"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -121,7 +115,10 @@ export function SlateRail({ onSelect }: SlateRailProps) {
         </Link>
       </div>
 
-      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:-mx-8 sm:px-8">
+      <div
+        className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:-mx-8 sm:px-8"
+        aria-busy={gamesQuery.isLoading || gamesQuery.isFetching}
+      >
         {gamesQuery.isLoading &&
           Array.from({ length: 6 }).map((_, index) => (
             <div
@@ -134,7 +131,21 @@ export function SlateRail({ onSelect }: SlateRailProps) {
             </div>
           ))}
 
-        {!gamesQuery.isLoading && games.length === 0 && (
+        {!gamesQuery.isLoading && gamesQuery.isError && (
+          <div className="flex h-[86px] w-full items-center justify-between gap-3 rounded-xl border border-signal/25 bg-signal-soft px-4 text-[12px] text-signal">
+            <span>Couldn&apos;t load the league slate.</span>
+            <button
+              type="button"
+              onClick={() => gamesQuery.refetch()}
+              disabled={gamesQuery.isFetching}
+              className="btn min-h-10 shrink-0"
+            >
+              {gamesQuery.isFetching ? "Retrying…" : "Try again"}
+            </button>
+          </div>
+        )}
+
+        {!gamesQuery.isLoading && gamesQuery.isSuccess && games.length === 0 && (
           <div className="flex h-[86px] w-full items-center justify-center rounded-xl border border-dashed border-line-strong bg-surface/60 text-[12px] text-muted">
             No games loaded yet.
           </div>
@@ -154,15 +165,16 @@ export function SlateRail({ onSelect }: SlateRailProps) {
               type="button"
               onClick={() => onSelect(game)}
               aria-label={`${game.away_team} at ${game.home_team}, ${game.date}`}
+              aria-haspopup="dialog"
               className="group flex w-[172px] shrink-0 flex-col gap-1.5 rounded-xl border border-line bg-surface px-3 py-2.5 text-left transition-colors hover:border-court/40 hover:bg-court-soft/40"
             >
               <span className="flex items-center justify-between gap-2">
-                <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+                <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                   {dateLabel(game.date)}
                 </span>
                 <span
-                  className={`text-[9px] font-bold uppercase tracking-[0.12em] ${
-                    final ? "text-muted" : "text-signal"
+                  className={`text-[11px] font-bold uppercase tracking-[0.12em] ${
+                    final ? "text-muted" : "text-court"
                   }`}
                 >
                   {final ? "Final" : "Upcoming"}

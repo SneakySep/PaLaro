@@ -58,7 +58,7 @@ export function AccountDataPanel() {
       <h2 className="font-display text-[19px] font-extrabold tracking-[-0.01em] text-ink">
         Your data and account
       </h2>
-      <p className="mt-1 text-[10.5px] leading-5 text-muted">
+      <p className="mt-1 text-[12px] leading-5 text-muted">
         Download a portable copy of your account data, or close your account.
       </p>
 
@@ -66,7 +66,7 @@ export function AccountDataPanel() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-[11.5px] font-semibold text-ink">Data export</p>
-            <p className="mt-0.5 text-[9.5px] leading-4 text-muted">
+            <p className="mt-0.5 text-[11px] leading-4 text-muted">
               JSON copy of your profile, sessions, and billing records.
             </p>
           </div>
@@ -74,13 +74,13 @@ export function AccountDataPanel() {
             type="button"
             onClick={() => void exportData()}
             disabled={exporting}
-            className="btn min-h-9 text-[10.5px]"
+            className="btn min-h-9 text-[12px]"
           >
             {exporting ? "Preparing…" : "Download JSON"}
           </button>
         </div>
         {exportError && (
-          <p role="alert" className="mt-2 text-[10px] text-signal">
+          <p role="alert" className="mt-2 text-[11px] text-signal">
             {exportError}
           </p>
         )}
@@ -92,7 +92,7 @@ export function AccountDataPanel() {
             <p className="text-[11.5px] font-semibold text-ink">
               Close account
             </p>
-            <p className="mt-0.5 text-[9.5px] leading-4 text-muted">
+            <p className="mt-0.5 text-[11px] leading-4 text-muted">
               Access ends immediately. Billing records may be retained where
               required by law.
             </p>
@@ -100,7 +100,7 @@ export function AccountDataPanel() {
           <button
             type="button"
             onClick={() => setShowDelete((value) => !value)}
-            className="btn min-h-9 border-signal/25 text-[10.5px] text-signal"
+            className="btn min-h-9 border-signal/25 text-[12px] text-signal"
             aria-expanded={showDelete}
           >
             {showDelete ? "Hide" : "Close account"}
@@ -109,7 +109,7 @@ export function AccountDataPanel() {
 
         {showDelete && (
           <form onSubmit={submitDelete} className="mt-3 flex flex-col gap-2.5">
-            <p className="text-[10px] leading-4 text-signal">
+            <p className="text-[11px] leading-4 text-signal">
               This cannot be undone from the app. Type DELETE and confirm your
               password.
             </p>
@@ -142,7 +142,7 @@ export function AccountDataPanel() {
               className="control w-full py-2"
             />
             {deleteError && (
-              <p role="alert" className="text-[10px] text-signal">
+              <p role="alert" className="text-[11px] text-signal">
                 {deleteError}
               </p>
             )}
@@ -153,7 +153,7 @@ export function AccountDataPanel() {
                 confirmation.trim().toUpperCase() !== "DELETE" ||
                 password.length === 0
               }
-              className="btn min-h-9 border-signal/30 text-[10.5px] text-signal"
+              className="btn min-h-9 border-signal/30 text-[12px] text-signal"
             >
               {deleting ? "Closing…" : "Permanently close my account"}
             </button>

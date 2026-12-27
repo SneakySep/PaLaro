@@ -28,13 +28,13 @@ export function MarketingFooter() {
               NBA game predictions, player props, and correlated parlay pricing
               for independent bettors in the Philippines.
             </p>
-            <p className="mt-4 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">
+            <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
               18+ only · Play responsibly
             </p>
           </div>
 
           <div>
-            <h2 className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+            <h2 className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
               Product
             </h2>
             <ul className="mt-3 space-y-2">
@@ -52,7 +52,7 @@ export function MarketingFooter() {
           </div>
 
           <div>
-            <h2 className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+            <h2 className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
               Legal
             </h2>
             <ul className="mt-3 space-y-2">
@@ -70,7 +70,7 @@ export function MarketingFooter() {
           </div>
 
           <div>
-            <h2 className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+            <h2 className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
               Support
             </h2>
             <ul className="mt-3 space-y-2 text-[11.5px] text-ink">
@@ -98,7 +98,7 @@ export function MarketingFooter() {
         </div>
 
         <div className="mt-9 border-t border-line pt-5">
-          <p className="text-[10px] leading-5 text-muted">
+          <p className="text-[11px] leading-5 text-muted">
             PaLaro is an independent sports analytics service. It is not
             affiliated with, endorsed by, or sponsored by the National
             Basketball Association or any team. Team names and logos are the
@@ -107,7 +107,7 @@ export function MarketingFooter() {
             probabilistic estimates, not guarantees. If gambling is affecting
             your life, seek support from a qualified professional.
           </p>
-          <p className="mt-3 text-[10px] text-muted">
+          <p className="mt-3 text-[11px] text-muted">
             © 2026 PaLaro. All rights reserved.
           </p>
         </div>

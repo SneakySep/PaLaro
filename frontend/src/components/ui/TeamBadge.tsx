@@ -19,8 +19,8 @@ const TILE_SIZES = {
 } as const;
 
 const FALLBACK_SIZES = {
-  xs: "text-[8.5px]",
-  sm: "text-[9.5px]",
+  xs: "text-[11px]",
+  sm: "text-[11px]",
   md: "text-[11.5px]",
   lg: "text-[15px]",
   xl: "text-[18px]",

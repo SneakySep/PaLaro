@@ -24,7 +24,7 @@ export function AuthCardShell({
             <Logo href="/" showTagline />
           </div>
           <div className="panel p-6 sm:p-7">{children}</div>
-          <p className="mt-4 text-center text-[9.5px] font-semibold uppercase tracking-[0.14em] text-muted">
+          <p className="mt-4 text-center text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
             18+ only · Play responsibly · Season 2026
           </p>
         </div>

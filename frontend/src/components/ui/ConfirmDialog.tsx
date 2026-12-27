@@ -90,7 +90,7 @@ function ConfirmDialogBody({
         )}
         {inputLabel && (
           <label className="mt-3 flex flex-col gap-1">
-            <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
               {inputLabel}
             </span>
             <textarea

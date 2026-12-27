@@ -51,14 +51,14 @@ export function AccountMenu() {
         aria-haspopup="menu"
         className="flex min-h-11 items-center gap-2 rounded-lg border border-line bg-surface px-2 py-1 text-left transition-colors hover:border-line-strong hover:bg-surface-muted/50 lg:min-h-9"
       >
-        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-court text-[10px] font-bold text-white dark:text-[#06101f]">
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-court text-[11px] font-bold text-white dark:text-[#06101f]">
           {initials(user.name, user.email)}
         </span>
         <span className="hidden min-w-0 flex-col leading-tight sm:flex">
           <span className="max-w-[120px] truncate text-[11px] font-semibold text-ink">
             {user.name || user.email}
           </span>
-          <span className="text-[9.5px] text-muted">
+          <span className="text-[11px] text-muted">
             {user.plan.name}
             {days != null ? ` · ${days}d` : ""}
           </span>
@@ -88,13 +88,13 @@ export function AccountMenu() {
             <p className="truncate text-[12px] font-semibold text-ink">
               {user.name || user.email}
             </p>
-            <p className="truncate text-[10.5px] text-muted">{user.email}</p>
+            <p className="truncate text-[12px] text-muted">{user.email}</p>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <span className="rounded-full border border-line bg-surface-muted/60 px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-[0.08em] text-ink">
+              <span className="rounded-full border border-line bg-surface-muted/60 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink">
                 {user.plan.name}
               </span>
               {days != null && (
-                <span className="text-[9.5px] text-muted">
+                <span className="text-[11px] text-muted">
                   {days === 0 ? "Expires today" : `${days} days left`}
                 </span>
               )}

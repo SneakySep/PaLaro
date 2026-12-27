@@ -104,8 +104,8 @@ export function LoginForm() {
         </div>
 
         <div className="relative my-auto max-w-xl py-12 lg:py-16">
-          <p className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[9.5px] font-bold uppercase tracking-[0.18em] text-league-muted">
-            <span className="h-1.5 w-1.5 rounded-full bg-signal" aria-hidden="true" />
+          <p className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.18em] text-league-muted">
+            <span className="h-1.5 w-1.5 rounded-full bg-league-muted" aria-hidden="true" />
             NBA analytics · Philippines
           </p>
           <h1 className="font-display mt-5 text-[46px] font-black leading-[0.92] tracking-[-0.02em] text-white sm:text-[64px] xl:text-[76px]">
@@ -126,7 +126,7 @@ export function LoginForm() {
               ["Access", "30 days"],
             ].map(([label, value]) => (
               <div key={label} className="bg-league px-3 py-3">
-                <p className="text-[8.5px] font-bold uppercase tracking-[0.14em] text-league-muted">
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-league-muted">
                   {label}
                 </p>
                 <p className="font-display mt-1 text-[13px] font-bold leading-tight text-white">
@@ -137,7 +137,7 @@ export function LoginForm() {
           </div>
         </div>
 
-        <p className="relative text-[9.5px] font-semibold uppercase tracking-[0.16em] text-league-muted">
+        <p className="relative text-[11px] font-semibold uppercase tracking-[0.16em] text-league-muted">
           2026 season · PaLaro
         </p>
       </section>
@@ -179,7 +179,7 @@ export function LoginForm() {
           >
             {challenge ? (
               <label className="flex flex-col gap-1.5">
-                <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+                <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                   Authentication code
                 </span>
                 <input
@@ -201,7 +201,7 @@ export function LoginForm() {
             ) : (
               <>
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                     Email
                   </span>
                   <input
@@ -218,12 +218,12 @@ export function LoginForm() {
 
                 <label className="flex flex-col gap-1.5">
                   <span className="flex items-center justify-between gap-2">
-                    <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted">
+                    <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
                       Password
                     </span>
                     <Link
                       href="/forgot-password"
-                      className="text-[10px] font-medium text-link"
+                      className="text-[11px] font-medium text-link"
                     >
                       Forgot password?
                     </Link>
@@ -278,7 +278,7 @@ export function LoginForm() {
                   </Link>{" "}
                   and pick a plan.
                 </p>
-                <p className="mt-1 text-[10px] leading-4 text-muted">
+                <p className="mt-1 text-[11px] leading-4 text-muted">
                   Have an invitation from the team?{" "}
                   <Link href="/activate" className="text-link">
                     Activate it here
@@ -287,7 +287,7 @@ export function LoginForm() {
                 </p>
               </div>
 
-              <div className="mt-4 flex items-center justify-center gap-2 text-[10px] text-muted">
+              <div className="mt-4 flex items-center justify-center gap-2 text-[11px] text-muted">
                 <Link href="/pricing" className="hover:text-ink">
                   Plans and pricing
                 </Link>
@@ -303,7 +303,7 @@ export function LoginForm() {
             </>
           )}
 
-          <p className="mt-6 text-center text-[9.5px] font-semibold uppercase tracking-[0.14em] text-muted">
+          <p className="mt-6 text-center text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
             18+ only · Play responsibly · Season 2026
           </p>
         </div>

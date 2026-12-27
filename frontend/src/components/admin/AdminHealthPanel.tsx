@@ -52,7 +52,7 @@ function HealthTag({ status }: { status: AdminHealthStatus }) {
   const tone = TONE[status] ?? TONE.warning;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[8.5px] font-bold uppercase tracking-[0.1em] ${tone.tag}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.1em] ${tone.tag}`}
     >
       <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} aria-hidden="true" />
       {tone.label}
@@ -75,11 +75,11 @@ function HealthCard({
   return (
     <div className="rounded-xl border border-line bg-surface-muted/30 p-3.5">
       <div className="flex items-start justify-between gap-2">
-        <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
+        <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
           {label}
         </p>
         <span
-          className={`inline-flex items-center gap-1 text-[8px] font-bold uppercase tracking-[0.08em] ${tone.text}`}
+          className={`inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[0.08em] ${tone.text}`}
         >
           <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} aria-hidden="true" />
           {tone.label}
@@ -88,7 +88,7 @@ function HealthCard({
       <p className="mt-2 text-[11.5px] font-medium leading-5 text-ink">
         {detail}
       </p>
-      <p className="mt-1 text-[9px] leading-4 text-muted">{meta}</p>
+      <p className="mt-1 text-[11px] leading-4 text-muted">{meta}</p>
     </div>
   );
 }
@@ -128,13 +128,13 @@ export function AdminHealthPanel() {
           </div>
           {health && <HealthTag status={health.overall} />}
         </div>
-        <div className="flex items-center gap-2 text-[9.5px] text-muted">
+        <div className="flex items-center gap-2 text-[11px] text-muted">
           {health && <span>Checked {formatTime(health.generated_at)}</span>}
           <button
             type="button"
             onClick={() => void query.refetch()}
             disabled={query.isFetching}
-            className="btn min-h-7 px-2 text-[9.5px]"
+            className="btn min-h-7 px-2 text-[11px]"
           >
             {query.isFetching ? "Checking…" : "Refresh"}
           </button>
@@ -151,7 +151,7 @@ export function AdminHealthPanel() {
           <button
             type="button"
             onClick={() => void query.refetch()}
-            className="btn min-h-7 px-2 text-[9.5px]"
+            className="btn min-h-7 px-2 text-[11px]"
           >
             Try again
           </button>
@@ -199,7 +199,7 @@ export function AdminHealthPanel() {
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line bg-surface-muted/25 px-4 py-2.5 text-[9.5px] text-muted">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line bg-surface-muted/25 px-4 py-2.5 text-[11px] text-muted">
             <span>
               <strong className="font-semibold text-ink">
                 {health.accounts.active}

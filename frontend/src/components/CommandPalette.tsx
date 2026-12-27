@@ -126,7 +126,7 @@ export function CommandPalette({ teams }: CommandPaletteProps) {
           <path d="M21 21l-4.3-4.3" />
         </svg>
         <span className="hidden sm:inline">Search teams</span>
-        <kbd className="hidden rounded-[5px] border border-line bg-surface-muted px-1 py-0.5 font-mono text-[9.5px] text-muted sm:inline">
+        <kbd className="hidden rounded-[5px] border border-line bg-surface-muted px-1 py-0.5 font-mono text-[11px] text-muted sm:inline">
           {shortcut}
         </kbd>
       </button>
@@ -179,7 +179,7 @@ export function CommandPalette({ teams }: CommandPaletteProps) {
                     placeholder="Search teams by name or abbreviation…"
                     className="w-full bg-transparent py-3 text-base text-ink outline-none placeholder:text-muted focus-visible:outline-none sm:text-[14px]"
                   />
-                  <kbd className="hidden shrink-0 rounded-[5px] border border-line bg-surface px-1 py-0.5 font-mono text-[9.5px] text-muted sm:inline">
+                  <kbd className="hidden shrink-0 rounded-[5px] border border-line bg-surface px-1 py-0.5 font-mono text-[11px] text-muted sm:inline">
                     esc
                   </kbd>
                 </div>
@@ -216,7 +216,7 @@ export function CommandPalette({ teams }: CommandPaletteProps) {
                     >
                       {i === activeIndex && (
                         <span
-                          className="absolute inset-y-2 left-1 w-[2px] rounded-full bg-signal"
+                          className="absolute inset-y-2 left-1 w-[2px] rounded-full bg-court"
                           aria-hidden="true"
                         />
                       )}
@@ -224,7 +224,7 @@ export function CommandPalette({ teams }: CommandPaletteProps) {
                       <span className="flex-1 font-medium text-ink">
                         {item.label}
                       </span>
-                      <span className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted">
+                      <span className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.08em] text-muted">
                         {item.hint}
                       </span>
                     </button>
@@ -232,18 +232,18 @@ export function CommandPalette({ teams }: CommandPaletteProps) {
                 ))}
               </ul>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface-muted/40 px-4 py-2.5 text-[10.5px] text-muted">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface-muted/40 px-4 py-2.5 text-[12px] text-muted">
                 <span className="flex items-center gap-3">
                   <span className="inline-flex items-center gap-1">
-                    <kbd className="rounded border border-line bg-surface px-1 font-mono text-[9px]">↑↓</kbd>
+                    <kbd className="rounded border border-line bg-surface px-1 font-mono text-[11px]">↑↓</kbd>
                     navigate
                   </span>
                   <span className="inline-flex items-center gap-1">
-                    <kbd className="rounded border border-line bg-surface px-1 font-mono text-[9px]">↵</kbd>
+                    <kbd className="rounded border border-line bg-surface px-1 font-mono text-[11px]">↵</kbd>
                     open
                   </span>
                   <span className="inline-flex items-center gap-1">
-                    <kbd className="rounded border border-line bg-surface px-1 font-mono text-[9px]">esc</kbd>
+                    <kbd className="rounded border border-line bg-surface px-1 font-mono text-[11px]">esc</kbd>
                     close
                   </span>
                 </span>

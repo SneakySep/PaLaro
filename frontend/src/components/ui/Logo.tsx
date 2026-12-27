@@ -52,7 +52,7 @@ export function Logo({
         </span>
         {showTagline && (
           <span
-            className={`mt-1 text-[9px] font-semibold uppercase tracking-[0.16em] ${
+            className={`mt-1 text-[11px] font-semibold uppercase tracking-[0.16em] ${
               light ? "text-league-muted" : "text-muted"
             }`}
           >
